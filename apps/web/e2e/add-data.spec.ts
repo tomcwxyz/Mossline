@@ -119,6 +119,8 @@ test("a large grants file stays readable: grants as links, groupings, ranked fun
   await groupBy.selectOption("topics");
   await expect(page.locator(".ml-tag-card")).toContainText("Not in your source");
   await lens("Funding");
+  await expect(page.locator(".ml-sankey")).toBeVisible();
+  await page.getByRole("group",{name:"Funding view"}).getByRole("button",{name:"Ranked bars"}).click();
   await expect(page.locator(".ml-funding-bars")).toContainText("Largest funders");
   await expect(page.locator(".ml-funding-bars")).toContainText("other funders");
   await lens("Timeline");
