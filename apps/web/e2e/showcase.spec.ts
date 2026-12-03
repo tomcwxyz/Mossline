@@ -180,6 +180,8 @@ test("mobile funding example retains the flow chart with ranked bars as an optio
   const funding=page.getByRole("region",{name:"Funding",exact:true});
   await expect(funding.getByRole("group",{name:"Funding view"}).getByRole("button",{name:"Flows"})).toHaveAttribute("aria-pressed","true");
   await expect(funding.locator(".ml-sankey")).toBeVisible();
+  await expect(funding.locator(".ml-sankey-column").first()).toHaveText("FUNDERS");
+  await expect.poll(()=>funding.locator(".ml-sankey-ribbon").evaluateAll(nodes=>new Set(nodes.map(n=>n.getAttribute("stroke"))).size)).toBeGreaterThan(1);
   await expect(funding.getByRole("region",{name:"Scrollable funding flow diagram"})).toBeVisible();
   await funding.getByRole("button",{name:"Ranked bars"}).click();
   await expect(funding.getByRole("heading",{name:"Largest funders"})).toBeVisible();
@@ -191,4 +193,9 @@ test("Changing Tides opens with relationship rows like its overview",async({page
   const timeline=page.getByRole("region",{name:"Timeline",exact:true});
   await expect(timeline.getByRole("group",{name:"Rows by"}).getByRole("button",{name:"Relationships"})).toHaveAttribute("aria-pressed","true");
   await expect(timeline.locator(".ml-lane-label").filter({hasText:"launched"})).toContainText("105");
+  await expect(timeline.getByRole("group",{name:"Timeline view"}).getByRole("button",{name:"Overview"})).toHaveAttribute("aria-pressed","true");
+  await expect(timeline.locator(".ml-lane-count").first()).toBeVisible();
+  await expect(timeline.locator(".ml-lane-count title").first()).toContainText("dated relationships");
+  await timeline.getByRole("button",{name:"Detail",exact:true}).click();
+  await expect(timeline.locator(".ml-lane-count")).toHaveCount(0);
 });

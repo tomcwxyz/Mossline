@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sankey, sankeyJustify, sankeyLinkHorizontal, type SankeyLink, type SankeyNode } from "d3-sankey";
 import { fundingTotals, isRecorded, placeName, type FundingFlow, type GraphDocument, type Grouping } from "@mossline/graph-core";
-import { PALETTES, formatMoney, type AtlasTheme } from "./palette";
+import { LINK_INKS, PALETTES, formatMoney, type AtlasTheme } from "./palette";
 
 type Props = { graph: GraphDocument; flows: FundingFlow[]; theme: AtlasTheme; selectedId: string | null; onPick: (id: string | null) => void;
   grouping?: Grouping | null; groupLabel?: string };
@@ -75,6 +75,8 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
       region: fold(sum(regionOf), KEEP.region, NO_PLACE), recipient: fold(sum(f => f.recipientId), 10, "") };
   }, [used, scoped, value, themeOf, regionOf]);
 
+  // Follow a theme through both halves of the flow, with a distinct ink for each visible category.
+  const themeInks = useMemo(() => new Map(columns.theme.top.map((key,index)=>[key,LINK_INKS[theme][index % LINK_INKS[theme].length]])),[columns.theme.top,theme]);
   const chart = useMemo(() => {
     if (!used.length || presentation === "ranked") return null;
     const nodes: N[] = [], index = new Map<string, number>();
@@ -87,7 +89,7 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
       const k = s + ">" + t; const l = agg.get(k) ?? { source: s, target: t, value: 0, funderId };
       l.value += v; agg.set(k, l);
     };
-    const fKey = (f: FundingFlow) => columns.funder.top.includes(f.funderId) ? f.funderId : "other";
+    const fKey = (f: FundingFlow) => chosenFunder || columns.funder.top.includes(f.funderId) ? f.funderId : "other";
     const tKey = (f: FundingFlow) => { const t = themeOf(f); return t === NO_THEME || columns.theme.top.includes(t) ? t : "other"; };
     const rKey = (f: FundingFlow) => { const r = regionOf(f); return r === NO_PLACE || columns.region.top.includes(r) ? r : "other"; };
     for (const [k] of chosenFunder ? [[chosenFunder, 0] as [string, number]] : columns.funder.rows) k === "other"
@@ -102,14 +104,15 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
       if (middle) { const ti = index.get("t:" + tKey(f))!; add(fi, ti, value(f), f.funderId); add(ti, ri, value(f)); }
       else add(fi, ri, value(f), f.funderId);
     }
-    const height = Math.max(360, Math.min(560, nodes.length * 22));
+    const height = Math.max(420, Math.min(640, nodes.length * 24));
     const left = Math.min(220, chartWidth * 0.24), right = Math.min(210, chartWidth * 0.22);
     const layout = sankey<N, L>().nodeWidth(10).nodePadding(10).nodeAlign(sankeyJustify)
-      .nodeSort(null).extent([[left, 12], [chartWidth - right, height - 12]]);
+      .nodeSort(null).extent([[left, 42], [chartWidth - right, height - 16]]);
     const graphOut = layout({ nodes: nodes.map(n => ({ ...n })), links: [...agg.values()].map(l => ({ ...l })) });
-    return { ...graphOut, height, narrow: false };
+    return { ...graphOut, height, narrow: false, left, right };
   }, [used, scoped, chosenFunder, value, byId, chartWidth, columns, themeOf, regionOf, middle, presentation]);
 
+  const nodeInk = (n:N) => n.kind === "theme" ? themeInks.get(n.key.slice(2)) ?? palette.types.other : n.kind === "funder" ? palette.types.funder : palette.types.outcome;
   const highlightFunders = useMemo(() => {
     const set = new Set<string>();
     if (!selectedId) return set;
@@ -180,14 +183,19 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
       {chart && narrowScreen && <p className="ml-small">Swipe across the flow diagram to see all columns, or choose Ranked bars.</p>}
       {chart && <div className="ml-sankey-scroll" role="region" aria-label="Scrollable funding flow diagram" tabIndex={0}><svg className="ml-sankey" width={chartWidth} height={chart.height} role="group"
         aria-label={"Funding flows: " + headline}>
+        <text className="ml-sankey-column" x={chart.left-8} y={21} textAnchor="end">FUNDERS</text>
+        {middle&&<text className="ml-sankey-column" x={(chart.left+chartWidth-chart.right)/2+8} y={21}>{groupLabel.toUpperCase()}</text>}
+        <text className="ml-sankey-column" x={chartWidth-chart.right+8} y={21}>RECIPIENT AREAS</text>
         {chart.links.map((l: SankeyLink<N, L>, i: number) => {
           const s = l.source as SankeyNode<N, L>;
+          const t = l.target as SankeyNode<N,L>;
           const fromFunder = s.kind === "funder";
           const lit = fromFunder && highlightFunders.size > 0 && highlightFunders.has(s.id ?? "");
-          const quiet = highlightFunders.size > 0 && !lit;
+          const quiet = highlightFunders.size > 0 && fromFunder && !lit;
+          const colour = s.kind === "theme" ? nodeInk(s) : t.kind === "theme" ? nodeInk(t) : palette.types.funder;
           return <path key={i} d={sankeyLinkHorizontal()(l) ?? undefined} fill="none"
-            stroke={fromFunder ? palette.types.funder : palette.moss}
-            strokeOpacity={lit ? 0.58 : quiet ? (fromFunder ? 0.08 : 0.1) : fromFunder ? 0.2 : 0.16}
+            className="ml-sankey-ribbon" stroke={colour}
+            strokeOpacity={lit ? 0.72 : quiet ? 0.1 : fromFunder ? 0.32 : 0.46}
             strokeWidth={Math.max(1, l.width ?? 1)}>
             <title>{(s.name) + " → " + ((l.target as SankeyNode<N, L>).name) + ": " +
               (money ? formatMoney(l.value, currency) : l.value + " links")}</title>
@@ -195,12 +203,12 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
         })}
         {chart.nodes.map((n: SankeyNode<N, L>) => {
           const x0 = n.x0 ?? 0, x1 = n.x1 ?? 0, y0 = n.y0 ?? 0, y1 = n.y1 ?? 0;
-          const fill = n.kind === "funder" ? palette.types.funder : n.kind === "theme" ? palette.moss : palette.types.place;
+          const fill = nodeInk(n);
           const label = (money ? formatMoney(n.value ?? 0, currency) : (n.value ?? 0).toLocaleString("en-GB"));
           const mid = (y0 + y1) / 2;
           const tall = y1 - y0 > 12 || !chart.narrow;
           return <g key={n.key} className={"ml-sankey-node ml-sankey-node--" + n.kind}>
-            <rect x={x0} y={y0} width={x1 - x0} height={Math.max(1, y1 - y0)} fill={fill}
+            <rect x={x0} y={y0} width={x1 - x0} height={Math.max(1, y1 - y0)} rx={1.5} fill={fill}
               fillOpacity={n.missing ? 0.35 : 1} stroke={n.missing ? fill : "none"} strokeDasharray={n.missing ? "2 2" : undefined}/>
             {n.kind === "funder" && n.id
               ? <foreignObject x={chart.narrow ? x1 + 4 : 0} y={mid - 11} width={chart.narrow ? 160 : x0 - 6} height={22}>

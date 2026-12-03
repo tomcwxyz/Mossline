@@ -1646,3 +1646,11 @@ button.ml-map-grammar-item:hover,button.ml-map-grammar-item[aria-pressed="true"]
 .ml-sankey-wrap{min-width:0;}
 .ml-sankey-scroll{max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;padding-bottom:8px;}
 .ml-funding-presentation{justify-self:start;}
+
+/* Editorial visual grammar: stronger coloured flows and a count-based chronology. */
+.ml-sankey-column{font:600 11px var(--ml-mono);fill:var(--ml-muted);letter-spacing:.06em;}
+.ml-sankey-ribbon{transition:stroke-opacity .16s ease;}
+.ml-sankey-ribbon:hover{stroke-opacity:.8;}
+.ml-timeline-scroll{min-width:0;max-width:100%;overflow-x:auto;padding-bottom:10px;overscroll-behavior-inline:contain;}
+.ml-lane-count text{pointer-events:none;}
+@media(prefers-reduced-motion:reduce){.ml-sankey-ribbon{transition:none;}}

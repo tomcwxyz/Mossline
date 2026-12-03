@@ -173,6 +173,7 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
   const months = useMemo(() => rows.length && rows.length <= 2 ? monthRows(graph, rows.map(r => r.year)) : null, [graph, rows]);
   const [mode, setMode] = useState<LaneMode>(flows.length ? "funder" : "relationship");
   const [showAll, setShowAll] = useState(false);
+  const [presentation,setPresentation]=useState<"overview"|"detail">(flows.length ? "detail" : "overview");
   const plot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   useEffect(() => {
@@ -309,13 +310,18 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
     }
   };
   const selectedLane = selectedId && mode === "funder" ? selectedId : null;
+  // Count summaries have a common scale across rows, independent of grant values.
+  const overview = presentation === "overview";
+  const overviewRows = overview ? shownLanes.map(l=>laneBars(l)) : [];
+  const maxCount = Math.max(1,...overviewRows.flatMap(bins=>bins.map(b=>b.n)));
+  const minOverviewWidth = Math.min(1800,Math.max(500,rows.length*(months?12:1)*34));
 
   return <section className="ml-chart-page ml-timeline" aria-label="Timeline">
     <div className="ml-chart-head">
       <div>
         <h2 className="ml-chart-title">When things happened</h2>
         <p className="ml-chart-sub">Each row is a {mode === "funder" ? "funder, with its grants" : mode === "theme" ? (grouping?.suggested ? "suggested topic (not in your source)" : groupLabel.toLowerCase()) : "kind of relationship"}.
-          Busy rows show {months ? "each month" : "each year"} as a bar{flows.length ? ", sized by money where amounts are recorded" : ""}; quieter rows show each dated record.
+          {overview ? <> Circles show how many dated records fall in each {months ? "month" : "year"}; their sizes share one scale across rows.</> : <> Busy rows show {months ? "each month" : "each year"} as a bar{flows.length ? ", sized by money where amounts are recorded" : ""}; quieter rows show each dated record.</>}
           {months ? " Use the year selectors to filter every lens." : " Drag across the bars to filter every lens to a range."}</p>
       </div>
       <div className="ml-timeline-controls">
@@ -325,9 +331,14 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
           <button type="button" aria-pressed={mode === "relationship"} onClick={() => setMode("relationship")}>Relationships</button>
         </div>
         <RangeSelectors rows={rows} range={range} onRange={onRange}/>
+        <div className="ml-segmented" role="group" aria-label="Timeline view">
+          <button type="button" aria-pressed={overview} onClick={()=>setPresentation("overview")}>Overview</button>
+          <button type="button" aria-pressed={!overview} onClick={()=>setPresentation("detail")}>Detail</button>
+        </div>
       </div>
     </div>
-    {rows.length ? <div className="ml-lanes">
+    {rows.length ? <div className="ml-timeline-scroll" role="region" aria-label="Scrollable chronology" tabIndex={0}>
+    <div className="ml-lanes" style={overview?{minWidth:minOverviewWidth}:undefined}>
       <div className="ml-lane ml-lane--brush">
         <div className="ml-lane-label"><span className="ml-mono">Recorded per {months ? "month" : "year"}</span></div>
         <div ref={plot} className="ml-lane-plot">
@@ -336,10 +347,13 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
             labelEvery={rows.length > 24 ? 4 : rows.length > 12 ? 2 : 1}/>}
         </div>
       </div>
-      {shownLanes.map(l => {
+      {shownLanes.map((l,laneIndex) => {
         const busy = l.events.length > BUSY;
-        const marks = busy ? [] : laneMarks(l);
-        const bars = busy ? laneBars(l) : [];
+        const marks = busy || overview ? [] : laneMarks(l);
+        const bars = busy && !overview ? laneBars(l) : [];
+        const counts = overviewRows[laneIndex] ?? [];
+        const bubbleBand=width/Math.max(1,counts.length);
+        const bubbleInk=palette.types.outcome;
         const isSel = selectedLane === l.key;
         return <div key={l.key} className={"ml-lane" + (isSel ? " is-selected" : "")}>
           <div className="ml-lane-label">
@@ -354,8 +368,19 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
               className={"ml-lane-band" + (i % 2 ? " is-odd" : "") + (filtered && !inRange(r.year) ? " is-out" : "")}/>)}
             {months && rows.map((_, yi) => Array.from({ length: 11 }, (__, m) =>
               <line key={yi + "-" + m} x1={(yi * 12 + m + 1) * width / (rows.length * 12)} x2={(yi * 12 + m + 1) * width / (rows.length * 12)} y1={4} y2={42} className="ml-lane-month"/>))}
-            {!busy && <line x1={0} x2={width} y1={23} y2={23} className="ml-lane-rule"/>}
-            {busy && <line x1={0} x2={width} y1={42} y2={42} className="ml-lane-rule"/>}
+            {!overview && !busy && <line x1={0} x2={width} y1={23} y2={23} className="ml-lane-rule"/>}
+            {!overview && busy && <line x1={0} x2={width} y1={42} y2={42} className="ml-lane-rule"/>}
+            {counts.filter(b=>b.n>0).map(b=>{
+              const r=Math.min(19,Math.max(2,bubbleBand/2-2))*Math.sqrt(b.n/maxCount);
+              const x=(b.i+.5)*bubbleBand;
+              const label=String(b.n);
+              const year=first+Math.floor(b.i/(months?12:1));
+              return <g key={b.i} className="ml-lane-count" opacity={filtered&&!inRange(year)?0.25:1}>
+                <circle cx={x} cy={23} r={Math.max(1,r)} fill={bubbleInk}/>
+                {r>=label.length*3.6+2&&<text x={x} y={23} dy=".35em" textAnchor="middle" fill={palette.raised} fontSize={Math.min(12,r)} fontWeight="600">{label}</text>}
+                <title>{l.label+" · "+b.when+": "+b.n+" dated "+(mode==="funder"?"grants":"relationships")}</title>
+              </g>;
+            })}
             {bars.map(b => b.h > 0 && <rect key={b.i} x={b.x} y={42 - b.h} width={b.w} height={b.h} rx={1.5}
               fill={mode === "funder" ? palette.types.funder : palette.moss} fillOpacity={selectedLane && !isSel ? 0.35 : 0.85}>
               <title>{b.when + ": " + b.n.toLocaleString("en-GB") + (b.n === 1 ? " record" : " records") + (b.money && l.currency ? " · " + formatMoney(b.v, l.currency) : "")}</title>
@@ -374,10 +399,10 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
         {showAll ? "Show fewer rows" : `Show all ${lanes.length} rows`}</button>}
       <p className="ml-lanes-note">
         {inLanes.toLocaleString("en-GB")} dated {mode === "funder" ? "grants" : "relationships"} drawn.
-        {" "}Marks with only a year are spread across that year, not given an invented day.
+        {" "}{overview?"Counts use recorded dates; records with only a year are not given an invented day.":"Marks with only a year are spread across that year, not given an invented day."}
         {undated > 0 && <> {undated.toLocaleString("en-GB")} recorded relationships have no date and are not drawn.</>}
-        {mode === "funder" && <> Mark size follows the recorded amount.</>}
+        {mode === "funder" && !overview && <> Mark size follows the recorded amount.</>}
       </p>
-    </div> : <p className="ml-chart-sub">No dates are recorded on these relationships.</p>}
+    </div></div> : <p className="ml-chart-sub">No dates are recorded on these relationships.</p>}
   </section>;
 }
