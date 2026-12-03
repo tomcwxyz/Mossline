@@ -23,6 +23,7 @@ import { useAtlasTheme } from "./atlas/theme";
 import { useAtlasStyle } from "./atlas/sketch";
 import { MapLens } from "./atlas/MapLens";
 import { FundingLens } from "./atlas/FundingLens";
+import { ThemeOverlap } from "./atlas/ThemeOverlap";
 import { TimeStrip, TimelineLens, type YearRange } from "./atlas/TimeLens";
 import { RecordPanel, TypeMark } from "./atlas/RecordPanel";
 import { MossyFindings } from "./MossyFindings";
@@ -171,6 +172,8 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   const [trail, setTrail] = useState<ConnectionTrail | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [keyOpen, setKeyOpen] = useState(true);
+  const [themePresentation,setThemePresentation]=useState<"areas"|"overlap">("areas");
+  const [groupsOpen,setGroupsOpen]=useState<boolean|null>(null);
   const [urlReady, setUrlReady] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
@@ -582,7 +585,9 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
 
   const activeFilters = [search, type, theme, region, funderId, range.from ?? range.to ?? ""].filter(v => v !== "" && v !== null).length;
   const clearAll = () => { setSearch(""); setType(null); setTheme(""); setRegion(""); setFunderId(""); setRange({ from: null, to: null }); };
-  const canvasLens = lens === "network" || lens === "themes" || lens === "map";
+  const overlapView=lens==="themes"&&themePresentation==="overlap"&&!storyMode&&!editMode&&!connectPicking&&!connectReview&&!pickingFrom;
+  const showGroups=groupsOpen??!narrow;
+  const canvasLens = lens === "network" || (lens === "themes"&&!overlapView) || lens === "map";
   const funderName = funderId ? graph.nodes.find(n => n.id === funderId)?.label : "";
   const closeMenu = () => { if (menuRef.current) menuRef.current.open = false; };
   const closeShare = () => { if (shareRef.current) shareRef.current.open = false; };
@@ -747,6 +752,10 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
           <button type="button" className={"ml-chip ml-chip--browse ml-data-toggle"+(dataOpen?" is-on":"")}
             aria-expanded={dataOpen} onClick={()=>{setDataOpen(v=>!v);if(!dataOpen)setDataTab("records");}}>
             {dataOpen?"Hide data":"Data"} · {result.graph.nodes.length.toLocaleString("en-GB")}</button>
+          {lens==="themes"&&!storyMode&&!editMode&&!connectPicking&&!connectReview&&!pickingFrom&&<div className="ml-segmented ml-theme-presentation" role="group" aria-label="Themes view">
+            <button type="button" aria-pressed={!overlapView} onClick={()=>setThemePresentation("areas")}>Areas</button>
+            <button type="button" aria-pressed={overlapView} onClick={()=>setThemePresentation("overlap")}>Overlap</button>
+          </div>}
           {!readOnly&&!reading&&selectedId&&<button type="button" className="ml-chip ml-chip--clear"
             onClick={()=>{setSelectedId(null);}}>
             ← Back to findings</button>}
@@ -766,7 +775,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
             <h2>No matching records</h2><p>Nothing in this dataset matches the current filters.</p>
             <button type="button" className="ml-solid" onClick={clearAll}>Clear all filters</button>
           </div> : <>
-            {(lens === "network" || lens === "themes") && <NetworkLens graph={drawn} mode={lens} theme={activeTheme}
+            {(lens === "network" || (lens === "themes"&&!overlapView)) && <NetworkLens graph={drawn} mode={lens} theme={activeTheme}
               groupOf={grouping?.of} groupKey={groupKind} groupName={groupOption?.label} suggested={grouping?.suggested} alias={alias}
               linkColour={linkMode === "plain" ? undefined : linkColour} linkKey={linkMode + ":" + activeTheme}
               selectedId={selectedId} route={spotlight ?? (lens === "network" ? route : null)} onPick={pickRecord}
@@ -774,6 +783,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               connectMode={connectPicking&&!viewOnly&&!storyMode}
               onDragConnect={finishDrawnConnection} onUnavailable={onUnavailable}
               marks={storyMarks} pins={storyPins} markStyle={story ? markStyleOf(story) : undefined} frame={storyFrame} frameKey={storyMode ?? ""} sketch={drawingStyle === "sketched"}/>}
+            {overlapView&&<ThemeOverlap graph={result.graph} theme={activeTheme} selectedId={selectedId} onPick={pickRecord}/>}
             {lens === "map" && <MapLens graph={result.graph} flows={flowsView} theme={activeTheme} selectedId={selectedId} onPick={pickRecord}
               onEditNode={!viewOnly&&!storyMode&&!connectPicking?editDrawnRecord:undefined}
               unplaced={unplaced} onBrowse={() => {setDataTab("records");setDataOpen(true);}}
@@ -785,8 +795,10 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               selectedId={selectedId} onPick={pickRecord}/>}
           </>}
 
-          {lens === "themes" && result.graph.nodes.length > 0 && !storyMode && <aside className={"ml-overlay-card ml-tag-card" + (grouping?.suggested ? " is-suggested" : "")}
+          {lens === "themes" && !overlapView && result.graph.nodes.length > 0 && !storyMode && <aside className={"ml-overlay-card ml-tag-card" + (grouping?.suggested ? " is-suggested" : "") + (!showGroups?" is-collapsed":"")}
             aria-label="Groups">
+            <button type="button" className="ml-group-panel-toggle" aria-expanded={showGroups} onClick={()=>setGroupsOpen(!showGroups)}>{showGroups?"Hide groups":"Show groups"} · {groupCounts.length}</button>
+            {showGroups&&<>
             <label className="ml-group-by"><span>Group by</span>
               <select value={groupKind} onChange={e => chooseGroup(e.target.value as GroupingKind)}>
                 {groupOptions.map(o => <option key={o.kind} value={o.kind}>{o.label}</option>)}</select></label>
@@ -802,6 +814,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
                 {(["clean", "sketched"] as const).map(v => <button key={v} type="button" aria-pressed={drawingStyle === v}
                   onClick={() => chooseStyle(v)}>{v === "clean" ? "Clean" : "Sketched"}</button>)}
               </div></div>
+            </>}
           </aside>}
 
           {canvasLens && lens !== "map" && result.graph.nodes.length > 0 && !reading && <div className={"ml-key" + (keyOpen ? "" : " ml-key--closed")}>

@@ -213,3 +213,24 @@ test("Common Threads has coloured grouping areas and controllable recorded cross
   await toggle.click();
   await expect(page.getByRole("button",{name:/Show .* cross-group links/})).toHaveAttribute("aria-pressed","false");
 });
+
+test("mobile Themes exposes multi-tag overlap and lets the grouping panel stay out of the way",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/?example=the-ripple-effect");
+  await expect(page.getByRole("button",{name:/Show groups/})).toBeVisible();
+  await page.getByRole("button",{name:/Show groups/}).click();
+  await expect(page.getByRole("combobox",{name:"Group by"})).toBeVisible();
+  await page.getByRole("button",{name:/Hide groups/}).click();
+  await page.getByRole("group",{name:"Themes view"}).getByRole("button",{name:"Overlap"}).click();
+  const region=page.getByRole("region",{name:"Theme overlap",exact:true});
+  await expect(region.getByRole("heading",{name:"Where themes meet"})).toBeVisible();
+  const shared=region.getByRole("button",{name:/shared records/}).first();
+  await expect(shared).toBeVisible();
+  await shared.click();
+  const records=region.getByRole("region",{name:"Records in selected theme overlap"});
+  await expect(records.getByRole("button").first()).toBeVisible();
+  await records.getByRole("button").first().click();
+  await expect(records.getByRole("button").first()).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("group",{name:"Themes view"}).getByRole("button",{name:"Areas"}).click();
+  await expect(page.locator(".ml-network--themes")).toBeVisible();
+});

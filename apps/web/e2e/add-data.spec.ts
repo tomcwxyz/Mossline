@@ -114,6 +114,7 @@ test("a large grants file stays readable: grants as links, groupings, ranked fun
   await page.getByRole("button",{name:"Hide filters"}).click();
   const lens=(name:string)=>page.getByRole("navigation",{name:"Atlas lenses"}).getByRole("button",{name:new RegExp("^"+name)}).click();
   await lens("Themes");
+  await page.getByRole("button",{name:/Show groups/}).click();
   const groupBy=page.locator(".ml-group-by select");
   await expect(groupBy).toHaveValue("programme");
   await groupBy.selectOption("topics");
