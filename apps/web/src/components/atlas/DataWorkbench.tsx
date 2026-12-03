@@ -172,8 +172,8 @@ export function DataWorkbench({graph,tab,onTab,selectedId,onPick,onClose,onConne
       {editable&&<button type="button" className="ml-quiet ml-data-connect" onClick={onConnect}>Connect two records</button>}
       <button type="button" className="ml-data-close" onClick={onClose} aria-label="Close data table">×</button>
     </header>
-    {dataError&&<p role="alert" className="ml-add-warn ml-data-error">{dataError}</p>}
     <div className="ml-data-scroll" role="region" aria-label={tab==="records"?"Records table":"Connections table"} tabIndex={0}>
+      {dataError&&<p role="alert" className="ml-add-warn ml-data-error">{dataError}</p>}
       {tab==="records"?<table className="ml-data-table"><thead><tr>
         <th scope="col">Record</th><th scope="col">Type</th><th scope="col">Region</th>
         <th scope="col" title="Latitude, longitude (WGS84)">Map position</th><th scope="col">Themes</th><th scope="col">Links</th><th scope="col">Source</th>
