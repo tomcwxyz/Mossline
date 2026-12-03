@@ -37,8 +37,9 @@ import { FundingWorkbench, FundingInsights } from "./FundingLandscape";
 import { PFT_VISUAL_PACK } from "../data/pft-visual-pack";
 import { PFT_VISUAL_EXAMPLE } from "../data/pft-visual-example";
 import { PftVisualShowcase } from "./PftVisualShowcase";
-import {saveGeneralGraph,shouldStoreGeneralGraph}
+import {saveGeneralGraph,shouldStoreGeneralGraph,deleteGeneralGraph}
   from "../lib/general-map-store";
+import {persistPreview} from "../lib/keep-preview";
 import {MAX_LOCAL_MAPS,type SharedLink} from "../lib/map-library";
 import {sharedMaps,SharedMapError,type SharedMapSummary} from "../lib/shared-maps-client";
 import {AccountMaps} from "./AccountMaps";
@@ -617,37 +618,24 @@ export function MapStudio() {
     if(!previewMap)return "This preview has already closed.";
     if(localMaps.length>=MAX_LOCAL_MAPS)
       return "This browser already holds "+MAX_LOCAL_MAPS+" maps. Export and remove one before keeping this preview.";
+    // Calculate the completed view before writing anything. Once the library
+    // references the new map, no failure in presentation should roll it back.
+    const lens=mossyOverview(applyEdits(source,layer).graph).recommended;
     const id=crypto.randomUUID();
-    const editKey="mossline:edits:v1:"+id;
-    let editsStored=false;
-    try{
-      // Keep the unmodified source and its changes separately: reopening the
-      // map preserves the source receipts and permits Undo of preview edits.
-      if(layer.entries.length){
-        window.localStorage.setItem(editKey,JSON.stringify(layer));
-        editsStored=true;
-      }
-      let storageId:string|undefined;
-      if(shouldStoreGeneralGraph(source)){
-        storageId=crypto.randomUUID();
-        await saveGeneralGraph(storageId,source);
-      }
-      const ok=createNewMap(source,undefined,undefined,storageId,undefined,id);
-      if(!ok){
-        if(editsStored)window.localStorage.removeItem(editKey);
-        return "Could not keep the map in this browser. Your unsaved preview is still open.";
-      }
-      const complete=applyEdits(source,layer).graph;
-      setPreferredLens(mossyOverview(complete).recommended);
-      setAtlasMessage("Kept ‘"+source.title+"’. Your original sources and "+layer.entries.filter(e=>!e.undone).length+
-        " preview edits can be revisited and undone.");
-      setPreviewMap(null);
-      setFieldAtlasOpen(true);setExperienceSpace("studio");
-      return true;
-    }catch(error){
-      if(editsStored)try{window.localStorage.removeItem(editKey);}catch{}
-      return error instanceof Error?error.message:"Could not keep the map. Your preview is still open.";
-    }
+    const result=await persistPreview(source,layer,id,{
+      storage:window.localStorage,
+      needsFullGraph:shouldStoreGeneralGraph,
+      saveGraph:saveGeneralGraph,
+      deleteGraph:deleteGeneralGraph,
+      commit:(storageId)=>createNewMap(source,undefined,undefined,storageId,undefined,id)
+    });
+    if(result!==true)return result;
+    setPreferredLens(lens);
+    setAtlasMessage("Kept ‘"+source.title+"’. Your original sources and "+layer.entries.filter(e=>!e.undone).length+
+      " preview edits can be revisited and undone.");
+    setPreviewMap(null);
+    setFieldAtlasOpen(true);setExperienceSpace("studio");
+    return true;
   }
 
   function resetDemo() {

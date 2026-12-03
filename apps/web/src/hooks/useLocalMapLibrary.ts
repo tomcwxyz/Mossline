@@ -99,15 +99,17 @@ export function useLocalMapLibrary({
     try{
       window.localStorage.setItem(MAP_LIBRARY_STORAGE_KEY,
         JSON.stringify(serialiseMapLibrary(nextMaps,nextActive.id)));
-      window.localStorage.removeItem(LEGACY_GRAPH_STORAGE_KEY);
-      setHasSavedMapLibrary(true);
-      setLocalMaps(nextMaps);setActiveMapId(nextActive.id);
-      resetExplorer(nextActive.graph);
-      return true;
     }catch{
       setNotice("Unable to save the map collection in browser storage. Export your current map before continuing.");
       return false;
     }
+    // The new library is now authoritative. Failure to clear an obsolete
+    // cache must not report a failed commit or cause backing data to be removed.
+    try{window.localStorage.removeItem(LEGACY_GRAPH_STORAGE_KEY);}catch{/* keep the legacy backup */}
+    setHasSavedMapLibrary(true);
+    setLocalMaps(nextMaps);setActiveMapId(nextActive.id);
+    resetExplorer(nextActive.graph);
+    return true;
   }
 
   /** `shared` replaces the map's link to its account copy, e.g. after fetching a newer version. */
