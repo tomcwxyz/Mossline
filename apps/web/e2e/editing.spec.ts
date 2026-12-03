@@ -46,6 +46,14 @@ test("a map can be built and changed in place, with receipts, undo and a Kumu ex
   await page.locator(".ml-search-clear").click();
   await panel.getByRole("button",{name:"Edit details"}).click();
   await panel.getByLabel("Name").fill("Grant and donated funding");
+  const tags=panel.getByLabel(/Tags/);
+  const originalTags=await tags.inputValue();
+  await tags.fill("x".repeat(81));
+  await panel.getByRole("button",{name:"Save changes"}).click();
+  await expect(panel.getByRole("alert")).toContainText("each no longer than 80 characters");
+  await expect(panel.locator("h2")).toHaveText("Grant funding");
+  await expect(panel.getByLabel("Name")).toHaveValue("Grant and donated funding");
+  await tags.fill(originalTags);
   await panel.getByRole("button",{name:"Save changes"}).click();
   await expect(panel.locator("h2")).toHaveText("Grant and donated funding");
   await page.getByRole("group",{name:"Editing"}).getByRole("button",{name:/Changes/}).click();

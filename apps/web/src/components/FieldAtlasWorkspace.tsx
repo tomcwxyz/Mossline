@@ -543,7 +543,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   // Selecting a record is already enough to edit it or add a relationship.
   // The Edit button is reserved for creating records, bulk entry and history.
   const editing: EditingApi | null = useMemo(() => viewOnly ? null : {
-    graph: workingGraph, editor: edits.editor || "you", add: list => { edits.add(list); },
+    graph: workingGraph, editor: edits.editor || "you", add: list => edits.add(list),
     pickTarget: from => { setPickingFrom(from); setPicked(null); }, picked, clearPicked: () => setPicked(null),
     linkKinds: connectionTypes(workingGraph).map(t => t.type).filter(t => t !== "funded").slice(0, 40)
   }, [viewOnly, workingGraph, edits, picked]);
@@ -701,6 +701,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
         </details>}
       </div>
     </header>
+    {edits.error&&<div className="ml-banner" role="alert">{edits.error}<button type="button" onClick={edits.clearError}>Dismiss</button></div>}
     {preview&&<section className="ml-preview-banner" aria-label="Unsaved map preview" role="region">
       <div className="ml-preview-banner-copy">
         <strong>Preview · not saved</strong>
@@ -908,7 +909,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               api={{...editing,picked:connectTo,
                 pickTarget:from=>{setConnectFrom(from);setConnectTo(null);setConnectPicking(true);},
                 clearPicked:()=>{setConnectTo(null);setConnectPicking(false);},
-                add:list=>{edits.add(list);setDataTab("connections");setDataOpen(true);setNotice("Connection added to the map and data table. You can undo it.");}}}
+                add:list=>{if(!edits.add(list))return false;setDataTab("connections");setDataOpen(true);setNotice("Connection added to the map and data table. You can undo it.");return true;}}}
               onDone={closeConnect}/>
           </aside>}
 

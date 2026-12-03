@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addPending, emptyEdits, emptyShared, mergeRemote, parseEdits, parseShared, recordEdit, setUndone, sharedLayer,
+import { addPending, editSchema, editLayerSchema, emptyEdits, emptyShared, mergeRemote, parseEdits, parseShared, recordEdit, setUndone, sharedLayer,
   toggleShared, type Edit, type EditLayer, type SharedEdits } from "@mossline/graph-core";
 import { sharedMaps, SharedMapError } from "../lib/shared-maps-client";
 import type { SharedLink } from "../lib/map-library";
@@ -31,6 +31,7 @@ export function useMapEdits(mapId: string | undefined, enabled = true, shared?: 
   const [sync, setSync] = useState<SharedEdits>(emptyShared);
   const [status, setStatus] = useState<SyncStatus>({ state: "local" });
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
   /** The imported records' version on the server: newer than this browser's means someone added data. */
   const [remoteSource, setRemoteSource] = useState(0);
   const [editor, setEditorState] = useState("");
@@ -105,17 +106,26 @@ export function useMapEdits(mapId: string | undefined, enabled = true, shared?: 
   }, [sharedId, ready, flush]);
 
   const saveLocal = useCallback((next: EditLayer) => {
-    setLayer(next);
-    if (ephemeral) return true;
     if (!enabled) return false;
-    try { window.localStorage.setItem(key, JSON.stringify(next)); return true; } catch { return false; }
+    if (!ephemeral) {
+      try { window.localStorage.setItem(key, JSON.stringify(next)); }
+      catch { setError("Could not save this change in browser storage. Your earlier changes are kept."); return false; }
+    }
+    setLayer(next); setError(""); return true;
   }, [key, enabled, ephemeral]);
 
   const current = useMemo(() => sharedId ? sharedLayer(sync) : layer, [sharedId, sync, layer]);
   const add = useCallback((edits: Edit[]) => {
-    if (sharedId) { keep(addPending(syncRef.current, edits)); void flush(); return true; }
+    if (!enabled || !ready) { setError("The edit history is not ready. Try again."); return false; }
+    if (edits.some(edit => !editSchema.safeParse(edit).success)) {
+      setError("This change cannot be stored safely. Nothing changed; your earlier edits are kept."); return false;
+    }
+    if (sharedId) { setError(""); keep(addPending(syncRef.current, edits)); void flush(); return true; }
+    if (layer.entries.length + edits.length > 20000) {
+      setError("This map has reached its saved change limit. Export a backup before making more changes."); return false;
+    }
     return saveLocal(edits.reduce(recordEdit, layer));
-  }, [sharedId, keep, flush, saveLocal, layer]);
+  }, [enabled, ready, sharedId, keep, flush, saveLocal, layer]);
   const undo = useCallback((id: string, undone = true) => {
     if (sharedId) { keep(toggleShared(syncRef.current, id, undone)); void flush(); return true; }
     return saveLocal(setUndone(layer, id, undone));
@@ -126,13 +136,14 @@ export function useMapEdits(mapId: string | undefined, enabled = true, shared?: 
       const known = new Set(sharedLayer(syncRef.current).entries.map(e => e.id));
       return add(next.entries.filter(e => !known.has(e.id)));
     }
+    if (!editLayerSchema.safeParse(next).success) { setError("This edit history could not be restored safely. Your earlier changes are kept."); return false; }
     return saveLocal(next);
   }, [sharedId, add, saveLocal]);
   const setEditor = useCallback((name: string) => {
     setEditorState(name);
     if (!ephemeral) try { window.localStorage.setItem(EDITOR_KEY, name); } catch { /* storage blocked */ }
   }, [ephemeral]);
-  return { layer: current, ready, add, undo, replace, editor, setEditor, status, pending: sync.pending.length + sync.toggles.length, refresh: flush, remoteSource };
+  return { layer: current, ready, add, undo, replace, editor, setEditor, status, error, clearError: () => setError(""), pending: sync.pending.length + sync.toggles.length, refresh: flush, remoteSource };
 }
 
 /** Moves changes made before a map was shared onto the server, then lets this browser's own list go. */
