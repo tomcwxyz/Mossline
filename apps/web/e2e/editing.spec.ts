@@ -103,10 +103,20 @@ test("one editable data view changes the graph, and a graph connection appears i
   const connection=page.getByRole("complementary",{name:"Draw a connection"});
   await expect(connection).toContainText("Connect two records");
   await connection.getByLabel("Kind of link").fill("strengthens");
+  await connection.getByLabel("Cause and effect").selectOption("+");
+  // Change the chosen target without losing the relationship draft.
+  await connection.getByRole("button",{name:"Change",exact:true}).click();
+  await expect(connection.getByLabel("Kind of link")).toHaveValue("strengthens");
+  await expect(connection.getByLabel("Cause and effect")).toHaveValue("+");
+  await connection.getByRole("button",{name:"Or choose it on the map"}).click();
+  await candidates.filter({hasText:"Meals served"}).first().locator(".ml-data-locate").click();
+  await expect(connection.locator(".ml-edit-target")).toContainText("Meals served");
+  await expect(connection.getByLabel("Kind of link")).toHaveValue("strengthens");
   await connection.getByRole("button",{name:"Add link"}).click();
   const links=page.getByRole("region",{name:"Connections table"});
   await expect(links).toContainText("strengthens");
   await expect(links.locator("tbody tr").first()).toContainText("strengthens");
+  await expect(links.locator("tbody tr").first()).toContainText("Meals served");
   await expect(page.locator(".ml-inspector .ml-link-list")).toContainText("strengthens");
   const row=links.locator("tr").filter({hasText:"strengthens"});
   await row.getByRole("button",{name:/Edit relationship from/}).click();

@@ -2,7 +2,7 @@
 
 import {useMemo,useRef,useState,type KeyboardEvent} from "react";
 import {
-  edgeValues,isRecorded,makeEdit,nodeValues,readAtlasLocation,type Edit,type GraphDocument,type GraphEdge,
+  edgeValues,editSchema,isRecorded,makeEdit,nodeValues,readAtlasLocation,type Edit,type GraphDocument,type GraphEdge,
   type GraphNode,type NodeFields,type EdgeFields,type NodeType
 } from "@mossline/graph-core";
 import {TYPE_LABEL} from "./palette";
@@ -76,7 +76,7 @@ export function DataWorkbench({graph,tab,onTab,selectedId,onPick,onClose,onConne
   const [search,setSearch]=useState("");
   const [limit,setLimit]=useState(pageSize);
   const [removed,setRemoved]=useState<string|null>(null);
-  const [coordinateError,setCoordinateError]=useState<string|null>(null);
+  const [dataError,setDataError]=useState<string|null>(null);
   const known=useMemo(()=>new Map(graph.nodes.map(n=>[n.id,n])),[graph.nodes]);
   const counts=useMemo(()=>{
     const degree=new Map(graph.nodes.map(n=>[n.id,0]));
@@ -116,24 +116,45 @@ export function DataWorkbench({graph,tab,onTab,selectedId,onPick,onClose,onConne
     const current=old[key];
     if(JSON.stringify(current)===JSON.stringify(next))return;
     if(key==="label" && !String(next).trim())return;
-    onEdit(makeEdit({kind:"update-node",id:node.id,set:{[key]:next} as NodeFields,was:old},editor));
+    const edit=makeEdit({kind:"update-node",id:node.id,set:{[key]:next} as NodeFields,was:old},editor);
+    if(!editSchema.safeParse(edit).success){
+      setDataError("This change cannot be stored safely. Nothing changed; your earlier edits are kept.");
+      return;
+    }
+    setDataError(null);
+    onEdit(edit);
+  }
+  function themeEdit(node:GraphNode,text:string){
+    const themes=[...new Set(text.split(/[,;|]/).map(t=>t.trim()).filter(Boolean))];
+    if(themes.length>40||themes.some(theme=>theme.length>80)){
+      setDataError("Use up to 40 themes, each no longer than 80 characters. Nothing changed.");
+      return;
+    }
+    setDataError(null);
+    nodeEdit(node,"tags",themes);
   }
   function positionEdit(node:GraphNode,text:string){
-    if(!text.trim()){setCoordinateError(null);nodeEdit(node,"location",null);return;}
+    if(!text.trim()){setDataError(null);nodeEdit(node,"location",null);return;}
     const parts=text.split(",").map(value=>value.trim());
     const numbers=parts.map(value=>value!==""&&/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value)?Number(value):NaN);
     if(numbers.length!==2||!Number.isFinite(numbers[0])||!Number.isFinite(numbers[1])||
       Math.abs(numbers[0])>90||Math.abs(numbers[1])>180){
-      setCoordinateError("Map position needs a valid latitude and longitude, separated by a comma. Nothing changed.");
+      setDataError("Map position needs a valid latitude and longitude, separated by a comma. Nothing changed.");
       return;
     }
-    setCoordinateError(null);
+    setDataError(null);
     nodeEdit(node,"location",{latitude:numbers[0],longitude:numbers[1]});
   }
   function edgeEdit(edge:GraphEdge,key:keyof EdgeFields,next:string){
     const old=edgeValues(edge,[key]);
     if(old[key]===next || (key==="type"&&!next.trim()))return;
-    onEdit(makeEdit({kind:"update-edge",id:edge.id,set:{[key]:next} as EdgeFields,was:old},editor));
+    const edit=makeEdit({kind:"update-edge",id:edge.id,set:{[key]:next} as EdgeFields,was:old},editor);
+    if(!editSchema.safeParse(edit).success){
+      setDataError("This change cannot be stored safely. Nothing changed; your earlier edits are kept.");
+      return;
+    }
+    setDataError(null);
+    onEdit(edit);
   }
   const changeTab=(next:DataTab)=>{onTab(next);setSearch("");setLimit(pageSize);setRemoved(null);};
   return <section className="ml-data-workbench" aria-label="Live data table">
@@ -151,6 +172,7 @@ export function DataWorkbench({graph,tab,onTab,selectedId,onPick,onClose,onConne
       {editable&&<button type="button" className="ml-quiet ml-data-connect" onClick={onConnect}>Connect two records</button>}
       <button type="button" className="ml-data-close" onClick={onClose} aria-label="Close data table">×</button>
     </header>
+    {dataError&&<p role="alert" className="ml-add-warn ml-data-error">{dataError}</p>}
     <div className="ml-data-scroll" role="region" aria-label={tab==="records"?"Records table":"Connections table"} tabIndex={0}>
       {tab==="records"?<table className="ml-data-table"><thead><tr>
         <th scope="col">Record</th><th scope="col">Type</th><th scope="col">Region</th>
@@ -171,7 +193,7 @@ export function DataWorkbench({graph,tab,onTab,selectedId,onPick,onClose,onConne
         })()} label={"map position of "+n.label+" (latitude, longitude)"} editable={editable}
           onCommit={text=>positionEdit(n,text)}/></td>
         <td><Cell value={n.tags.join(", ")} label={"themes of "+n.label} editable={editable}
-          onCommit={text=>nodeEdit(n,"tags",[...new Set(text.split(/[,;|]/).map(t=>t.trim()).filter(Boolean))].slice(0,40))}/></td>
+          onCommit={text=>themeEdit(n,text)}/></td>
         <td className="ml-data-number">{counts.get(n.id)??0}</td>
         <td className="ml-data-source" title={n.origin?.fileName??n.origin?.system??"Not recorded"}>
           {n.origin?.system==="edit"?"Added here":n.origin?.fileName??n.origin?.system??"—"}</td>
@@ -198,7 +220,6 @@ export function DataWorkbench({graph,tab,onTab,selectedId,onPick,onClose,onConne
         </span>:<button type="button" className="ml-data-remove" onClick={()=>setRemoved(e.id)}
           aria-label={"Remove connection "+e.type}>×</button>}</td>}
       </tr>)}</tbody></table>}
-      {coordinateError&&<p role="alert" className="ml-add-warn ml-data-error">{coordinateError}</p>}
       {!shown.length&&<p className="ml-data-none">No matching {tab==="records"?"records":"connections"}. Clear the search or change the filters above.</p>}
     </div>
     <footer className="ml-data-foot">

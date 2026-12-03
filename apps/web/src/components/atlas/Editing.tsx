@@ -120,7 +120,7 @@ export function LinkCreator({ from, api, onDone }: { from: GraphNode; api: Editi
   return <form className="ml-edit-form" onSubmit={save} aria-label={"New link from " + from.label}>
     <p className="ml-edit-from"><TypeMark type={from.type}/><strong>{from.label}</strong> <span aria-hidden="true">{direction === "undirected" ? "—" : direction === "mutual" ? "↔" : "→"}</span></p>
     {target ? <p className="ml-edit-target"><TypeMark type={target.type}/><strong>{target.label}</strong>
-      <button type="button" className="ml-link-button" onClick={() => { setTargetId(null); api.clearPicked(); }}>Change</button></p>
+      <button type="button" className="ml-link-button" onClick={() => { setTargetId(null); setQuery(""); api.clearPicked(); }}>Change</button></p>
       : <>
         <label className="ml-edit-field"><span>Link to</span>
           <input value={query} placeholder="Type a name" onChange={e => setQuery(e.target.value)} autoFocus/></label>

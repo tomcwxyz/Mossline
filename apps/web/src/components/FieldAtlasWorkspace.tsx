@@ -479,32 +479,35 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   const [connectFrom,setConnectFrom]=useState<string|null>(null);
   const [connectTo,setConnectTo]=useState<string|null>(null);
   const [connectPicking,setConnectPicking]=useState(false);
+  // Once opened, keep the form mounted while a replacement target is chosen.
+  const [connectReview,setConnectReview]=useState(false);
   const connectPickingRef=useRef(connectPicking);connectPickingRef.current=connectPicking;
   const connectFromRef=useRef(connectFrom);connectFromRef.current=connectFrom;
   const beginConnect=()=>{
     if(viewOnly)return;
     setConnectFrom(selectedId);
-    setConnectTo(null);setConnectPicking(true);
+    setConnectTo(null);setConnectPicking(true);setConnectReview(false);
     setEditMode(false);
     setStoryMode(null);setPickingFrom(null);setPicked(null);
   };
-  const closeConnect=()=>{setConnectFrom(null);setConnectTo(null);setConnectPicking(false);};
+  const closeConnect=()=>{setConnectFrom(null);setConnectTo(null);setConnectPicking(false);setConnectReview(false);};
   // Escape always abandons an unfinished gesture or an unconfirmed
   // relationship, without writing anything to the edit history.
   useEffect(()=>{
-    if(!connectPicking&&!connectTo)return;
+    if(!connectPicking&&!connectReview)return;
     const cancel=(event:KeyboardEvent)=>{
       if(event.key!=="Escape"||document.querySelector("dialog.ml-lightbox[open]"))return;
       event.preventDefault();
       event.stopPropagation();
-      setConnectFrom(null);setConnectTo(null);setConnectPicking(false);
+      setConnectFrom(null);setConnectTo(null);setConnectPicking(false);setConnectReview(false);
     };
     document.addEventListener("keydown",cancel,true);
     return ()=>document.removeEventListener("keydown",cancel,true);
-  },[connectPicking,connectTo]);
+  },[connectPicking,connectReview]);
   const finishDrawnConnection=(from:string,to:string)=>{
     if(viewOnly||storyMode||!connectPicking||from===to)return;
-    setConnectFrom(from);setConnectTo(to);setConnectPicking(false);
+    if(connectReview&&from!==connectFrom){setNotice("Choose a replacement target from the original record.");return;}
+    setConnectFrom(from);setConnectTo(to);setConnectPicking(false);setConnectReview(true);
     setSelectedId(from);
   };
   const editDrawnRecord=(id:string)=>{
@@ -530,7 +533,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
       if(!id)return;
       const start=connectFromRef.current;
       if(!start){setConnectFrom(id);setSelectedId(id);}
-      else if(id!==start){setConnectTo(id);setConnectPicking(false);setSelectedId(start);}
+      else if(id!==start){setConnectTo(id);setConnectPicking(false);setConnectReview(true);setSelectedId(start);}
       else setNotice("Choose a different record to connect to.");
       return;
     }
@@ -668,7 +671,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
           <i aria-hidden="true"/><span className="ml-shared-text">{edits.status.state === "offline" ? "Shared · offline" : edits.status.state === "syncing" ? "Shared · updating" : "Shared"}
           {shared.role === "viewer" ? " · view only" : ""}</span></button>
           : <span className="ml-local"><i aria-hidden="true"/>{preview?"Not saved":readOnly?"Read-only":"On this device"}</span>}
-        {!viewOnly && <button type="button" className="ml-quiet ml-connect-trigger" aria-pressed={connectPicking||!!connectTo}
+        {!viewOnly && <button type="button" className="ml-quiet ml-connect-trigger" aria-pressed={connectPicking||connectReview}
           onClick={beginConnect} title="Choose two records on the drawing or in Data, then describe their relationship">Connect</button>}
         {!viewOnly && <button type="button" className={editMode ? "ml-solid ml-edit-toggle" : "ml-quiet ml-edit-toggle"} aria-pressed={editMode} title="Add records, enter multiple links, review changes and export"
           onClick={() => { setEditMode(v => { if (!v) setKeyOpen(false); return !v; }); setPickingFrom(null); setPicked(null); setStoryMode(null); }}>
@@ -898,13 +901,13 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               <>Drag between two records to connect them, or select the first and second in the drawing or Data. Nothing is added until you confirm.</>}
             <button type="button" onClick={closeConnect}>Cancel</button>
           </div>}
-          {connectFrom&&connectTo&&editing&&<aside className="ml-overlay-card ml-connect-card" aria-label="Draw a connection">
+          {connectFrom&&connectReview&&editing&&<aside className="ml-overlay-card ml-connect-card" aria-label="Draw a connection">
             <div className="ml-unplaced-head"><strong>Connect two records</strong>
               <button type="button" aria-label="Cancel connection" onClick={closeConnect}>×</button></div>
             <LinkCreator from={workingGraph.nodes.find(n=>n.id===connectFrom)!}
               api={{...editing,picked:connectTo,
                 pickTarget:from=>{setConnectFrom(from);setConnectTo(null);setConnectPicking(true);},
-                clearPicked:()=>setConnectTo(null),
+                clearPicked:()=>{setConnectTo(null);setConnectPicking(false);},
                 add:list=>{edits.add(list);setDataTab("connections");setDataOpen(true);setNotice("Connection added to the map and data table. You can undo it.");}}}
               onDone={closeConnect}/>
           </aside>}

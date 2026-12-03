@@ -54,6 +54,13 @@ test("keeping a preview preserves original source and reversible changes on reop
   await table.getByRole("textbox",{name:"name of Harbour Workshop"}).fill("Harbour Skills Workshop");
   await table.getByRole("textbox",{name:"name of Harbour Workshop"}).press("Enter");
   await expect(table).toContainText("Harbour Skills Workshop");
+  // Invalid theme edits must not poison the entire saved edit layer.
+  await table.getByRole("button",{name:"Edit themes of Harbour Skills Workshop"}).click();
+  const themes=table.getByRole("textbox",{name:"themes of Harbour Skills Workshop"});
+  await themes.fill("x".repeat(81));
+  await themes.press("Enter");
+  await expect(page.getByRole("alert").filter({hasText:"each no longer than 80 characters"})).toBeVisible();
+  await expect(table).not.toContainText("x".repeat(81));
   await page.getByRole("button",{name:"Keep this map"}).click();
   await expect(page.getByRole("region",{name:"Unsaved map preview"})).toHaveCount(0);
   await expect(page.locator(".ml-toast")).toContainText("Kept");
