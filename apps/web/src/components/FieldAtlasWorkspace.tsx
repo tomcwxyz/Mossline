@@ -810,10 +810,10 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               <ul className="ml-key-types">{typesPresent.filter(t => t !== "topic" && t !== "methodology").map(t =>
                 <li key={t}><TypeMark type={t}/>{TYPE_PLURAL[t]}</li>)}</ul>
               <ul className="ml-key-grammar">
-                {lens !== "themes" && <li><span className="ml-key-ink"/>Ink · recorded in a source</li>}
+                <li><span className="ml-key-ink"/>Ink · {lens==="themes"?"recorded links between groups":"recorded in a source"}</li>
                 {lens === "network" && <li><span className="ml-key-pencil"/>Pencil · inferred, not confirmed</li>}
                 <li><span className="ml-key-wash"/>{lens === "themes"
-                  ? "Area · records sharing a source tag" : "Wash · drawn to help you navigate"}</li>
+                  ? "Area · records assigned to a group" : "Wash · drawn to help you navigate"}</li>
                 {lens === "network" && linkTypes.some(t => t.directed > 0) && <li><span className="ml-key-arrow" aria-hidden="true">→</span>Arrows point the way a link is recorded</li>}
               </ul>
               {lens === "network" && linkTypes.length > 1 && <div className="ml-key-links">

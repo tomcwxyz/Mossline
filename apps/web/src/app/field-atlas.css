@@ -1654,3 +1654,11 @@ button.ml-map-grammar-item:hover,button.ml-map-grammar-item[aria-pressed="true"]
 .ml-timeline-scroll{min-width:0;max-width:100%;overflow-x:auto;padding-bottom:10px;overscroll-behavior-inline:contain;}
 .ml-lane-count text{pointer-events:none;}
 @media(prefers-reduced-motion:reduce){.ml-sankey-ribbon{transition:none;}}
+
+/* Source-grounded atlas washes and place-group captions. */
+.ml-theme-bridges{position:absolute;z-index:6;right:14px;top:54px;border:1px solid var(--ml-border);background:var(--ml-raised);color:var(--ml-ink);padding:7px 10px;border-radius:6px;font-size:11px;cursor:pointer;}
+.ml-theme-bridges[aria-pressed=true]{border-color:var(--ml-moss);}
+.ml-map-source-group{display:grid;text-align:center;gap:1px;pointer-events:none;color:var(--ml-ink);padding:4px 7px;border-radius:4px;background:var(--ml-raised);box-shadow:0 1px 4px #0002;white-space:nowrap;}
+.ml-map-source-group strong{font:600 12px var(--ml-sans);}
+.ml-map-source-group small{font:10px var(--ml-mono);color:var(--ml-muted);}
+@media(max-width:700px){.ml-theme-bridges{top:48px;right:10px;font-size:10px;}.ml-map-source-group strong{font-size:11px;}}

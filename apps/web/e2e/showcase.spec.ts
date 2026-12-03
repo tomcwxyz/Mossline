@@ -199,3 +199,17 @@ test("Changing Tides opens with relationship rows like its overview",async({page
   await timeline.getByRole("button",{name:"Detail",exact:true}).click();
   await expect(timeline.locator(".ml-lane-count")).toHaveCount(0);
 });
+
+test("After Dark labels source geography concentrations",async({page})=>{
+  await page.goto("/?example=after-dark");
+  await expect(page.locator(".ml-map-source-group").filter({hasText:"Newcastle"})).toHaveCount(1,{timeout:30000});
+  await expect(page.locator(".ml-map-source-group").filter({hasText:"Newcastle"})).toContainText("records");
+});
+test("Common Threads has coloured grouping areas and controllable recorded cross-group links",async({page})=>{
+  await page.goto("/?example=the-ripple-effect");
+  const toggle=page.getByRole("button",{name:/Hide .* cross-group links/});
+  await expect(toggle).toBeVisible({timeout:30000});
+  await expect.poll(()=>page.locator(".ml-community-wash circle[stroke]").evaluateAll(nodes=>new Set(nodes.map(n=>n.getAttribute("stroke"))).size)).toBeGreaterThan(1);
+  await toggle.click();
+  await expect(page.getByRole("button",{name:/Show .* cross-group links/})).toHaveAttribute("aria-pressed","false");
+});

@@ -6,7 +6,7 @@ import type { Point } from "./marginalia";
 import { MarkLayer, placeMarks, type MarkStyle, type StoryPin } from "./MarkLayer";
 import { copyCanvases, motion, registerLens } from "./snapshot";
 import { PIGMENTS, SKETCH_FONT, blobPath } from "./sketch";
-import { PALETTES, SHAPE, markSize, mix, type AtlasTheme } from "./palette";
+import { LINK_INKS, PALETTES, SHAPE, markSize, mix, type AtlasTheme } from "./palette";
 import { areasFromCommunities, placeUnlinked, terrain, themeLayout, type AtlasArea, type Positions } from "./layout";
 import {movedToConnect,dragConnection} from "../../lib/connection-gesture";
 
@@ -103,6 +103,9 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
   const [wash, setWash] = useState<{ d: string; level: number }[]>([]);
   const [areas, setAreas] = useState<AtlasArea[]>([]);
   const palette = PALETTES[theme];
+  const [themeLinks,setThemeLinks]=useState(true);
+  const themeLinksRef=useRef(themeLinks);themeLinksRef.current=themeLinks;
+  const areaInk=(id:string)=>{let hash=0;for(const c of id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;return LINK_INKS[theme][hash%LINK_INKS[theme].length];};
   const recorded = useMemo(() => graph.edges.filter(isRecorded).length, [graph]);
   const degree = useMemo(() => {
     const d = new Map(graph.nodes.map(n => [n.id, 0]));
@@ -242,6 +245,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
           const pencil = e.inferred === true;
           // Links between areas are still ink, drawn quieter so each area stays legible.
           const bridge = !small && !pencil && community.size > 0 && community.get(e.source) !== community.get(e.target);
+          const themeBridge = mode === "themes" && !!groupOf?.get(e.source) && !!groupOf?.get(e.target) && groupOf.get(e.source)!==groupOf.get(e.target);
           const dir = e.direction ?? "directed";
           const typed = !pencil ? linkColour?.(e) ?? null : null;
           const sign = !pencil ? edgePolarity(e) : null;
@@ -250,7 +254,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
             // recorded line is one very long dash with a token gap.
             size: (pencil ? 1.2 : typed ? 1.1 : 0.8) * (small ? 1.6 : 1),
             color: pencil ? palette.pencil : typed ? mix(typed, palette.paper, bridge ? 0.55 : small ? 0.1 : 0.25) : bridge ? palette.inkFaint : small ? palette.ink : palette.inkSoft,
-            typed, inferred: pencil, sign: sign === "-" ? "−" : sign ?? "",
+            themeBridge, typed, inferred: pencil, sign: sign === "-" ? "−" : sign ?? "",
             // Arrows show which way a recorded link points; a mutual link points both ways.
             head: !pencil && dir !== "undirected" ? "arrow" : "none", tail: !pencil && dir === "mutual" ? "arrow" : "none",
             dashSize: pencil ? 2 : 1e6, gapSize: pencil ? 4 : 0.5
@@ -318,7 +322,11 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
                 ? { ...out, color: palette.pencilSoft, size: 1, visibility: "visible" }
                 : { ...out, color: attrs.typed ?? palette.ink, size: 2, visibility: "visible", zIndex: 2 };
             }
-            return inferred || mode === "themes" ? { ...out, visibility: "hidden" } : out;
+            if(inferred)return {...out,visibility:"hidden"};
+            if(mode==="themes")return attrs.themeBridge&&themeLinksRef.current&&graph.edges.length<=1800
+              ? {...out,color:attrs.typed?mix(attrs.typed,palette.paper,.52):mix(palette.types.other,palette.paper,.48),size:.85,head:"none",tail:"none",visibility:"visible"}
+              : {...out,visibility:"hidden"};
+            return out;
           },
           settings: {
             itemSizesReference: "screen", renderEdgeLabels: false, labelDensity: small ? 4 : 0.4, labelGridCellSize: small ? 40 : 130,
@@ -393,7 +401,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
           routeNodes: new Set(), routeEdges: new Set(), labelled: new Set() };
         lastFocus.current = "|";
         // Sketched areas are washes of their own, so the contours step aside.
-        setWash(graph.nodes.length <= 80 || sketched ? [] : terrain(placed.washed));
+        setWash(graph.nodes.length <= 80 || sketched || mode==="themes" ? [] : terrain(placed.washed));
         setAreas(placed.areas);
         builtFor.current = mode;
         setStatus("ready");
@@ -577,7 +585,9 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     if(!connectMode)hideDrag();
     if(container.current)container.current.style.cursor=connectMode?"crosshair":"";
   },[connectMode]);
+  useEffect(()=>{sigmaRef.current?.refresh();},[themeLinks]);
   const suggestions = graph.edges.length - recorded;
+  const crossThemeCount=useMemo(()=>mode==="themes"?graph.edges.filter(e=>isRecorded(e)&&!!groupOf?.get(e.source)&&!!groupOf?.get(e.target)&&groupOf.get(e.source)!==groupOf.get(e.target)).length:0,[mode,graph,groupOf]);
   return <section ref={stage} className={"ml-network ml-network--" + mode + (sketched ? " is-sketched" : "")}
     aria-label={mode === "themes" ? "Records grouped by " + (suggested ? "suggested topics" : groupName.toLowerCase()) : "Complete Sigma network"}>
     <svg className="ml-wash" aria-hidden="true">
@@ -594,6 +604,10 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
         </filter>
       </defs>}
       <g ref={washGroup}>
+        {!sketched && areas.filter(a=>a.r&&a.kind!=="unlinked").map(a=><g key={a.id} className="ml-community-wash">
+          <circle cx={a.x} cy={a.y} r={a.r!*1.08} fill={areaInk(a.id)} fillOpacity={theme==="night"?.12:.09} stroke={areaInk(a.id)} strokeOpacity=".38" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+          <circle cx={a.x} cy={a.y} r={a.r!*.78} fill={areaInk(a.id)} fillOpacity=".045"/>
+        </g>)}
         {sketched && areas.filter(a => a.r).map((a, i) => {
           const pigment = PIGMENTS[theme][i % PIGMENTS[theme].length], r = a.r! * 1.04;
           const night = theme === "night";
@@ -620,9 +634,10 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     <MarkLayer ref={markLayer} marks={marks} pins={pins} markStyle={markStyle}/>
     <div ref={areaLayer} className="ml-area-labels" aria-hidden="true">
       {areas.map(a => <div key={a.id} className={"ml-area-label ml-area-label--" + a.kind} data-x={a.x} data-y={a.y} data-r={a.r ?? 0}>
-        <span>{a.label}</span><small>{a.count.toLocaleString("en-GB")} records{a.kind === "suggested" ? " · suggested" : ""}</small>
+        <span style={a.kind!=="unlinked"?{borderBottom:"2px solid "+areaInk(a.id)}:undefined}>{a.label}</span><small>{a.count.toLocaleString("en-GB")} records{a.kind === "suggested" ? " · suggested" : ""}</small>
       </div>)}
     </div>
+    {mode==="themes"&&crossThemeCount>0&&graph.edges.length<=1800&&<button type="button" className="ml-theme-bridges" aria-pressed={themeLinks} onClick={()=>setThemeLinks(v=>!v)}>{themeLinks?"Hide":"Show"} {crossThemeCount.toLocaleString("en-GB")} cross-group links</button>}
     <div className="ml-zoom" role="group" aria-label="Zoom">
       <button type="button" aria-label="Zoom in" onClick={() => camera("in")}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>
       <button type="button" aria-label="Zoom out" onClick={() => camera("out")}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10"/></svg></button>

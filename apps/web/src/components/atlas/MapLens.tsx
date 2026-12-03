@@ -11,6 +11,7 @@ import { PALETTES, SHAPE, TYPE_LABEL, mix, type AtlasTheme, type MarkShape } fro
 import { OCEANS, REGIONS, SEAS, type BaseName } from "./gazetteer";
 import { spatialConnections, SPATIAL_LINK_LIMIT } from "../../lib/spatial-connections";
 import {connectionInkKey,pointCategoryKey} from "../../lib/map-visual-grammar";
+import {atlasPlaceGroups} from "../../lib/atlas-place-groups";
 
 type Props = {
   graph: GraphDocument;
@@ -161,6 +162,7 @@ export function MapLens({ graph, flows, theme, selectedId, onPick, onEditNode, u
     return c ? [{ node: n, lon: c.lon, lat: c.lat, approximate: c.approximate }] : [];
   }), [graph]);
   const approximate = useMemo(() => located.filter(p => p.approximate).length, [located]);
+  const placeGroups=useMemo(()=>atlasPlaceGroups(located),[located]);
   const pointKey=useMemo(()=>pointCategoryKey(located.map(({node})=>node),theme),[located,theme]);
   const pointsByTag=pointKey.available&&pointInkMode==="tag";
   const hoverTagRef=useRef(pointsByTag);hoverTagRef.current=pointsByTag;
@@ -217,10 +219,10 @@ export function MapLens({ graph, flows, theme, selectedId, onPick, onEditNode, u
       const d = Math.sqrt(degree.get(node.id) ?? 0);
       // Resting marks are small and pale, like pencil on survey paper; the
       // selection and what it touches come forward in full colour.
-      const px = (node.id === selectedId ? 17 : focus ? Math.min(15, 8 + d * 1.1) : focusSet ? Math.min(8, 5 + d * 0.5) : Math.min(11, 5.5 + d * 0.9)) +
+      const px = (node.id === selectedId ? 17 : focus ? Math.min(15, 8 + d * 1.1) : focusSet ? Math.min(8, 5 + d * 0.5) : Math.min(12, 6.5 + d * 0.9)) +
         (approx ? 2 : 0);
       // Hollow marks carry little ink, so they stay a step stronger at rest.
-      const color = node.id === selectedId || focus ? base : mix(base, palette.paper, focusSet ? (approx ? 0.45 : 0.66) : (approx ? 0.12 : 0.42));
+      const color = node.id === selectedId || focus ? base : mix(base, palette.paper, focusSet ? (approx ? 0.45 : 0.66) : (approx ? 0.12 : 0.16));
       return { type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [lon, lat] },
         properties: { id: node.id, kind: node.type === "place" ? "place" : "record", focus: focus || node.id === selectedId,
           shape: "mark-" + SHAPE[node.type] + (approx ? "-hollow" : ""), color, iconSize: px / 18, approx,
@@ -305,6 +307,7 @@ export function MapLens({ graph, flows, theme, selectedId, onPick, onEditNode, u
               { id: "hexes", type: "fill", source: "hexes",
                 paint: { "fill-color": ["interpolate", ["linear"], ["get", "t"], 0, mix(palette.wash, palette.paper, 0.78), 1, palette.moss],
                   "fill-opacity": 0.82, "fill-outline-color": palette.paper } },
+              { id: "record-halo", type:"circle", source:"records", paint:{"circle-radius":["interpolate",["linear"],["zoom"],2,5,6,10,10,13],"circle-color":["get","color"],"circle-opacity":0.12,"circle-blur":0.8} },
               { id: "map-links", type: "line", source: "links", layout:{"line-cap":"round","line-join":"round"},
                 paint:{"line-color":["get","colour"],"line-opacity":0.67,
                   "line-width":["interpolate",["linear"],["zoom"],2,0.9,6,1.55,10,2.1]} },
@@ -456,11 +459,19 @@ export function MapLens({ graph, flows, theme, selectedId, onPick, onEditNode, u
           .setLngLat(lngLat).addTo(map), min, max, rank });
       const places = located.filter(p => p.node.type === "place")
         .sort((a, b) => (degree.get(b.node.id) ?? 0) - (degree.get(a.node.id) ?? 0)).slice(0, 120);
+      // Label local concentrations using source region labels, not geocoded or invented cities.
+      for(const group of placeGroups){
+        const el=document.createElement("div");el.className="ml-map-source-group";
+        const title=document.createElement("strong");title.textContent=group.label;
+        const count=document.createElement("small");count.textContent=group.count.toLocaleString("en-GB")+" records";
+        el.append(title,count);el.setAttribute("aria-hidden","true");
+        add(el,[group.lon,group.lat],0,8.5,125,"center");
+      }
       places.forEach((p, i) => {
         const el = document.createElement("button");
         el.type = "button"; el.className = "ml-map-place"; el.textContent = p.node.label;
         el.addEventListener("click", event => { event.stopPropagation(); pick.current(p.node.id); });
-        add(el, [p.lon, p.lat], 0, 24, 100 - i * 0.01, "left");
+        add(el, [p.lon, p.lat], placeGroups.some(g=>g.label===p.node.region?.trim())?8:0, 24, 100 - i * 0.01, "left");
       });
       const named = (list: BaseName[], cls: string, rank: number) => list.forEach(([name, lon, lat, min, max]) => {
         const el = document.createElement("div");
@@ -472,7 +483,7 @@ export function MapLens({ graph, flows, theme, selectedId, onPick, onEditNode, u
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, located, degree]);
+  }, [status, located, degree,placeGroups]);
 
   // ---- Push data and the selection into the map ---------------------------
   useEffect(() => {
@@ -488,6 +499,7 @@ export function MapLens({ graph, flows, theme, selectedId, onPick, onEditNode, u
     map.setFilter("records", mode === "hexagons"
       ? ["all", ["!=", ["get", "kind"], "place"], ["==", ["get", "focus"], true]] : ["!=", ["get", "kind"], "place"]);
     map.setLayoutProperty("hexes", "visibility", mode === "hexagons" ? "visible" : "none");
+    map.setLayoutProperty("record-halo","visibility",mode==="hexagons"?"none":"visible");
     if (mode === "hexagons") drawHexes();
     // MapLibre's canvas is focusable for keyboard panning; describe it there.
     map.getCanvas().setAttribute("aria-label",
