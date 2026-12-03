@@ -167,6 +167,14 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     for (const e of graph.edges) { add(e.id); add(e.inferred ? "~" : "|"); }
     return `${graph.nodes.length}:${graph.edges.length}:${h >>> 0}`;
   }, [graph]);
+  // Group assignments can arrive after the lens mounts or change following an edit.
+  // Include the actual assignments in layout invalidation, not just the grouping kind.
+  const groupSignature=useMemo(()=>{
+    if(mode!=="themes")return "";
+    let h=2166136261;
+    for(const n of graph.nodes){const value=n.id+"\u0000"+(groupOf?.get(n.id)??"")+"\u0001";for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619);}}
+    return `${groupKey}:${suggested}:${groupOf?.size??0}:${h>>>0}`;
+  },[mode,graph,groupOf,groupKey,suggested]);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +185,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     // Marks are sized in screen pixels; a phone-width canvas gets smaller ones.
     const narrow = (box?.clientWidth ?? 1000) < 600;
     const tall = (box?.clientHeight ?? 0) > (box?.clientWidth ?? 1);
-    const cacheKey = [signature, mode, mode === "themes" ? groupKey : "", narrow, tall].join("|");
+    const cacheKey = [signature, mode, groupSignature, narrow, tall].join("|");
 
     // 1. Layout first, off the main thread, while the renderer code loads. Sigma
     //    is only created once positions are final, so a large map is drawn once.
@@ -419,7 +427,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     // The renderer is rebuilt when the records, lens mode or palette change;
     // a palette change reuses the cached layout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, mode, theme, groupKey, linkKey, sketched]);
+  }, [signature, mode, theme, groupSignature, linkKey, sketched]);
 
   /** Selection and route labels are always shown, but never on top of each
    *  other: the selected record first, then the best-connected neighbours. */
