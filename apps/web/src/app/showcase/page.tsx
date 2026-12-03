@@ -14,13 +14,13 @@ export default async function ShowcasePage(){
   return <main className="ml-atlas ml-showcase">
     <header className="ml-home-header">
       <a className="ml-account-home" href="/"><Wordmark/></a>
-      <nav className="ml-showcase-nav"><a href="/">Your maps</a><a href="/showcase" aria-current="page">Showcase</a></nav>
+      <nav className="ml-showcase-nav"><a href="/">Your maps</a><a href="/showcase" aria-current="page">Showcase</a><a href="/throw-lab">Throw Lab</a></nav>
     </header>
     <div className="ml-showcase-body">
       <section className="ml-showcase-intro">
         <p className="ml-start-eyebrow">Made with Mossy</p>
         <h1>A small window into what data can reveal.</h1>
-        <p>Explore five entirely fictional datasets, then see work shared by real people. Every featured community map is submitted deliberately and reviewed before appearing here.</p>
+        <p>Explore five entirely fictional datasets, then see work shared by real people. The illustrations summarise the example data; interactive layouts adapt to your screen. Every featured community map is submitted deliberately and reviewed before appearing here.</p>
         <a className="ml-solid ml-account-button" href="/">Make something of your own →</a>
       </section>
       <section aria-labelledby="examples-heading">

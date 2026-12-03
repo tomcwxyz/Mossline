@@ -60,6 +60,7 @@ export function StartScreen({maps,onOpen,onImport,onFunding,onTheList,onExample,
           </button>
         </div>
         <button type="button" className="ml-start-try" onClick={onExample}>Or try an example network →</button>
+        <a className="ml-start-lab-link" href="/throw-lab"><strong>Explore the Mossy Throw Lab →</strong><small>Eight richer fictional datasets to experiment with.</small></a>
         <p className="ml-start-privacy">No account needed to begin · Files are read in your browser</p>
       </div>
       <figure className="ml-start-art">
@@ -76,10 +77,10 @@ export function StartScreen({maps,onOpen,onImport,onFunding,onTheList,onExample,
       <div className="ml-start-examples-head">
         <div><p className="ml-start-eyebrow">Five ways to see the connections</p>
           <h2 id="start-examples">See what Mossy can make</h2>
-          <p>Each example demonstrates a different view, with data you can explore or import yourself. All people and projects are fictional; the geography example uses real city locations.</p></div>
+          <p>Each illustrated overview is drawn from the fictional example data. Open the interactive view to explore the same records; its layout adapts to your screen. All people and projects are fictional; the geography example uses real city locations.</p></div>
         <div className="ml-start-example-actions">
           <a className="ml-quiet" href="/showcase">Visit Showcase →</a>
-          <a className="ml-quiet" href="/throw-lab">Try the Throw Lab →</a>
+          <a className="ml-quiet" href="/throw-lab">Open Mossy Throw Lab →</a>
         </div>
       </div>
       <div className="ml-start-example-grid">

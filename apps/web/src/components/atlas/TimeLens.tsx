@@ -171,7 +171,7 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
   const { rows, undated } = useMemo(() => yearRows(graph, false), [graph]);
   // A year or two of dates reads by month; longer spans by year.
   const months = useMemo(() => rows.length && rows.length <= 2 ? monthRows(graph, rows.map(r => r.year)) : null, [graph, rows]);
-  const [mode, setMode] = useState<LaneMode>(flows.length ? "funder" : "theme");
+  const [mode, setMode] = useState<LaneMode>(flows.length ? "funder" : "relationship");
   const [showAll, setShowAll] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);

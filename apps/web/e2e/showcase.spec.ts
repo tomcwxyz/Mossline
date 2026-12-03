@@ -162,3 +162,33 @@ test("European arts map shows different line and point meanings, including edits
   await input.press("Enter");
   await expect(key.getByRole("button",{name:"Show cross-city cultural tour relationships"})).toBeVisible();
 });
+
+test("homepage makes the Throw Lab discoverable and all example images decode",async({page})=>{
+  await page.goto("/");
+  await expect(page.getByRole("link",{name:/Explore the Mossy Throw Lab/})).toBeVisible();
+  const images=page.locator(".ml-start-example-preview");
+  await expect(images).toHaveCount(5);
+  for(const image of await images.all()){
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(()=>image.evaluate(el=>(el as HTMLImageElement).complete&&(el as HTMLImageElement).naturalWidth>0)).toBe(true);
+  }
+});
+
+test("mobile funding example retains the flow chart with ranked bars as an option",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/?example=follow-the-money");
+  const funding=page.getByRole("region",{name:"Funding",exact:true});
+  await expect(funding.getByRole("group",{name:"Funding view"}).getByRole("button",{name:"Flows"})).toHaveAttribute("aria-pressed","true");
+  await expect(funding.locator(".ml-sankey")).toBeVisible();
+  await expect(funding.getByRole("region",{name:"Scrollable funding flow diagram"})).toBeVisible();
+  await funding.getByRole("button",{name:"Ranked bars"}).click();
+  await expect(funding.getByRole("heading",{name:"Largest funders"})).toBeVisible();
+});
+
+test("Changing Tides opens with relationship rows like its overview",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/?example=changing-tides");
+  const timeline=page.getByRole("region",{name:"Timeline",exact:true});
+  await expect(timeline.getByRole("group",{name:"Rows by"}).getByRole("button",{name:"Relationships"})).toHaveAttribute("aria-pressed","true");
+  await expect(timeline.locator(".ml-lane-label").filter({hasText:"launched"})).toContainText("105");
+});

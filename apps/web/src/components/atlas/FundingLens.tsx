@@ -29,8 +29,10 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
   const palette = PALETTES[theme];
   const wrap = useRef<HTMLDivElement>(null);
   const width = useWidth(wrap);
-  // Phones get ranked bars: a flow chart needs more width than a phone has.
-  const narrowScreen = width < 640 || (typeof window !== "undefined" && window.innerWidth < 640);
+  // Retain the same flow view on phones; scroll its canvas rather than silently substituting another chart.
+  const narrowScreen = width < 760;
+  const chartWidth = Math.max(width, 760);
+  const [presentation, setPresentation] = useState<"flow" | "ranked">("flow");
   const byId = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph]);
   const totals = useMemo(() => fundingTotals(flows), [flows]);
   const currency = totals[0]?.currency ?? null;
@@ -74,7 +76,7 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
   }, [used, scoped, value, themeOf, regionOf]);
 
   const chart = useMemo(() => {
-    if (!used.length || narrowScreen) return null;
+    if (!used.length || presentation === "ranked") return null;
     const nodes: N[] = [], index = new Map<string, number>();
     const node = (key: string, name: string, kind: Kind, extra: Partial<N> = {}) => {
       if (!index.has(key)) { index.set(key, nodes.length); nodes.push({ key, name, kind, ...extra }); }
@@ -101,12 +103,12 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
       else add(fi, ri, value(f), f.funderId);
     }
     const height = Math.max(360, Math.min(560, nodes.length * 22));
-    const left = Math.min(220, width * 0.24), right = Math.min(210, width * 0.22);
+    const left = Math.min(220, chartWidth * 0.24), right = Math.min(210, chartWidth * 0.22);
     const layout = sankey<N, L>().nodeWidth(10).nodePadding(10).nodeAlign(sankeyJustify)
-      .nodeSort(null).extent([[left, 12], [width - right, height - 12]]);
+      .nodeSort(null).extent([[left, 12], [chartWidth - right, height - 12]]);
     const graphOut = layout({ nodes: nodes.map(n => ({ ...n })), links: [...agg.values()].map(l => ({ ...l })) });
     return { ...graphOut, height, narrow: false };
-  }, [used, scoped, chosenFunder, value, byId, width, columns, themeOf, regionOf, middle, narrowScreen]);
+  }, [used, scoped, chosenFunder, value, byId, chartWidth, columns, themeOf, regionOf, middle, presentation]);
 
   const highlightFunders = useMemo(() => {
     const set = new Set<string>();
@@ -162,7 +164,7 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
         {chosenFunder && <button type="button" className="ml-link-button" onClick={() => onPick(null)}>← All funders</button>}
         <p className="ml-chart-sub">From funder{middle ? <>, through {groupLabel.toLowerCase()}{grouping?.suggested ? " (suggested, not in your source)" : ""}</> : ""},
           to where each recipient is. The largest are named; the rest are added up, not left out.
-          {money ? " Band widths are money." : " Band widths are numbers of recorded links."}
+          {presentation === "flow" ? (money ? " Band widths are money." : " Band widths are numbers of recorded links.") : (money ? " Bars show money." : " Bars show numbers of recorded links.")}
           {money && unvalued > 0 && <> {unvalued.toLocaleString("en-GB")} links have no recorded {currency} amount and are left out, not counted as zero.</>}</p>
       </div>
       {canMoney && <div className="ml-segmented" role="group" aria-label="Measure">
@@ -170,8 +172,13 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
         <button type="button" aria-pressed={!money} onClick={() => setMode("count")}>Links</button>
       </div>}
     </div>
+    <div className="ml-segmented ml-funding-presentation" role="group" aria-label="Funding view">
+      <button type="button" aria-pressed={presentation==="flow"} onClick={()=>setPresentation("flow")}>Flows</button>
+      <button type="button" aria-pressed={presentation==="ranked"} onClick={()=>setPresentation("ranked")}>Ranked bars</button>
+    </div>
     <div ref={wrap} className="ml-sankey-wrap">
-      {chart && <svg className="ml-sankey" width={width} height={chart.height} role="group"
+      {chart && narrowScreen && <p className="ml-small">Swipe across the flow diagram to see all columns, or choose Ranked bars.</p>}
+      {chart && <div className="ml-sankey-scroll" role="region" aria-label="Scrollable funding flow diagram" tabIndex={0}><svg className="ml-sankey" width={chartWidth} height={chart.height} role="group"
         aria-label={"Funding flows: " + headline}>
         {chart.links.map((l: SankeyLink<N, L>, i: number) => {
           const s = l.source as SankeyNode<N, L>;
@@ -210,7 +217,7 @@ export function FundingLens({ graph, flows, theme, selectedId, onPick, grouping,
                 </text>}
           </g>;
         })}
-      </svg>}
+      </svg></div>}
       {(!chart || chosenFunder) && used.length > 0 && <div className="ml-funding-bars">
         {((chart ? [["Largest recipients", columns.recipient, "recipient"]]
           : chosenFunder ? [["Largest recipients", columns.recipient, "recipient"], ...(middle ? [[groupLabel, columns.theme, "theme"]] : []),

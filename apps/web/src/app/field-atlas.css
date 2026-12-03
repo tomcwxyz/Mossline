@@ -1638,3 +1638,11 @@ button.ml-map-grammar-item:hover,button.ml-map-grammar-item[aria-pressed="true"]
  .ml-preview-banner-actions{display:grid;grid-template-columns:1fr auto;width:100%;}
  .ml-preview-banner-actions .ml-solid{min-width:0;}
 }
+
+/* Example navigation and a scrollable funding view on narrow displays. */
+.ml-start-lab-link{display:grid;gap:3px;justify-self:start;color:var(--ml-link);text-decoration:none;padding:10px 0;}
+.ml-start-lab-link strong{text-decoration:underline;text-underline-offset:4px;}
+.ml-start-lab-link small{color:var(--ml-muted);font-size:13px;}
+.ml-sankey-wrap{min-width:0;}
+.ml-sankey-scroll{max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;padding-bottom:8px;}
+.ml-funding-presentation{justify-self:start;}
