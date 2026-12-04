@@ -1695,3 +1695,20 @@ button.ml-map-grammar-item:hover,button.ml-map-grammar-item[aria-pressed="true"]
 .ml-overlap-records button[aria-pressed=true]{font-weight:600;}
 @media(max-width:720px){.ml-tag-card.is-collapsed{right:auto;bottom:12px;}.ml-theme-presentation{margin-top:3px;}.ml-overlap{padding-top:105px!important;}}
 @media(prefers-reduced-motion:no-preference){.ml-overlap{animation:ml-overlap-in .22s ease-out;}@keyframes ml-overlap-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}}
+
+/* Keep the drawing and the UI in separate layers. Notices on phones take up
+   their own space, rather than trapping controls beneath an overlay. */
+.ml-lens-content{position:absolute;inset:0;min-width:0;min-height:0;}
+.ml-canvas--page>.ml-lens-content{position:relative;inset:auto;}
+.ml-overlap-focus{display:grid;gap:5px;max-width:380px;font-size:12px;font-weight:600;}
+.ml-overlap-focus select{max-width:100%;min-height:40px;border:1px solid var(--ml-border);border-radius:6px;padding:6px 9px;background:var(--ml-raised);color:var(--ml-ink);font:400 14px var(--ml-sans);}
+@media(max-width:720px){
+ .ml-stage>.ml-toast{position:relative;left:auto;bottom:auto;transform:none;max-width:none;width:auto;flex:none;margin:8px 12px 20px;z-index:1;}
+ .ml-tag-card:not(.is-collapsed){bottom:38px;max-height:48%;}
+ .ml-tag-card.is-collapsed{bottom:38px;}
+ .ml-overlap-scroll{scroll-margin-top:190px;}
+}
+@media(prefers-reduced-motion:no-preference){
+ .ml-lens-content>.ml-network,.ml-lens-content>.ml-map,.ml-lens-content>.ml-chart-page{animation:ml-lens-enter .24s ease-out;}
+ @keyframes ml-lens-enter{from{opacity:.55;}to{opacity:1;}}
+}

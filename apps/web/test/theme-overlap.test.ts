@@ -15,3 +15,10 @@ test("limits visible matrix without reducing the reported tag universe",()=>{
   const result=themeOverlap([n("a",["A","B","C"])],2);
   assert.equal(result.totalTags,3);assert.equal(result.tags.length,2);assert.equal(result.multiTagged,1);
 });
+
+test("a less frequent theme can be brought into a bounded matrix without losing its real count",()=>{
+  const result=themeOverlap([n("a",["A","B","Rare"]),n("b",["A","B"]),n("c",["A"])],2,["Rare"]);
+  assert.deepEqual(result.tags.map(t=>t.name),["Rare","A"]);
+  assert.equal(result.cells[0][1].length,1);
+  assert.equal(result.allTags.length,3);
+});

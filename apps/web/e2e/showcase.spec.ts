@@ -221,9 +221,11 @@ test("mobile Themes exposes multi-tag overlap and lets the grouping panel stay o
   await page.getByRole("button",{name:/Show groups/}).click();
   await expect(page.getByRole("combobox",{name:"Group by"})).toBeVisible();
   await page.getByRole("button",{name:/Hide groups/}).click();
+  await expect(page.getByRole("button",{name:/Show groups/})).toHaveAttribute("aria-expanded","false");
   await page.getByRole("group",{name:"Themes view"}).getByRole("button",{name:"Overlap"}).click();
   const region=page.getByRole("region",{name:"Theme overlap",exact:true});
   await expect(region.getByRole("heading",{name:"Where themes meet"})).toBeVisible();
+  await expect(page.locator(".ml-lens-content")).toHaveAttribute("data-view","overlap");
   const shared=region.getByRole("button",{name:/shared records/}).first();
   await expect(shared).toBeVisible();
   await shared.click();

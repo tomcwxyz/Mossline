@@ -770,7 +770,8 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
         {largeSource && lens === "network" && <div className="ml-banner ml-banner--quiet" role="note">
           Large dataset: shared-funder suggestions are not computed. Every recorded relationship is shown.</div>}
 
-        <div className={"ml-canvas" + (canvasLens ? "" : " ml-canvas--page")}>
+        <div className={"ml-canvas" + (canvasLens ? "" : " ml-canvas--page")} data-presentation={overlapView?"overlap":lens}>
+          <div className="ml-lens-content" data-view={overlapView?"overlap":lens}>
           {result.graph.nodes.length === 0 ? <div className="ml-no-results">
             <h2>No matching records</h2><p>Nothing in this dataset matches the current filters.</p>
             <button type="button" className="ml-solid" onClick={clearAll}>Clear all filters</button>
@@ -794,6 +795,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               grouping={grouping} groupLabel={groupOption?.label ?? "Themes"}
               selectedId={selectedId} onPick={pickRecord}/>}
           </>}
+          </div>
 
           {lens === "themes" && !overlapView && result.graph.nodes.length > 0 && !storyMode && <aside className={"ml-overlay-card ml-tag-card" + (grouping?.suggested ? " is-suggested" : "") + (!showGroups?" is-collapsed":"")}
             aria-label="Groups">
@@ -936,8 +938,8 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
           {printing && !printing.ready && <div className="ml-banner ml-pick-banner" role="status">
             Preparing to print: picturing step {printing.done + 1} of {story?.steps.length ?? 0}…</div>}
           {embedOpen && published && <EmbedCard slug={published.slug} title={imported.title} story={!!publishedStory} onClose={() => setEmbedOpen(false)}/>}
-          {notice && <div className="ml-toast" role="status">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
         </div>
+        {notice && <div className="ml-toast" role="status">{notice}<button type="button" onClick={() => setNotice("")}>Dismiss</button></div>}
         {dataOpen&&<DataWorkbench graph={tableGraph} tab={dataTab} onTab={setDataTab}
           selectedId={selectedId} onPick={pickRecord}
           onClose={()=>setDataOpen(false)} onConnect={beginConnect}
