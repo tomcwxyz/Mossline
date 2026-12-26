@@ -27,6 +27,20 @@ spreadsheet all go through the same engine. There are no separate importers.
    record become one record with three receipts. Records with the same name
    but no shared identifier are listed for the person to merge or keep apart;
    people are never listed this way.
+   - **Within a file, a row is a record.** Two rows with the same name but
+     different details stay two records: two payments on one date, two grants
+     called "Core costs", two people called Sam Smith. Identical rows are shown
+     once and counted.
+   - **A file's own ID** (1, 2, 3…) joins rows only when the name agrees too,
+     because unrelated files often use the same numbers. A link to an ID that
+     means different things in different files is reported, not guessed.
+   - **Named once:** a funder, or an organisation or project listed once per
+     partner, is one record per name within its table. Its links carry each
+     row's details.
+   - **Every row is accounted for.** The report counts rows left out (with a
+     reason), exact repeats, rows combined on an identifier, rows with a blank
+     name, and names kept apart. `packages/graph-core/test/row-accounting.test.ts`
+     holds these promises.
 4. **Relationship-only input.** A standalone table containing `From`, `To` and relationship names can create a map even without a separate elements sheet. Each explicit endpoint name becomes a minimal, source-mentioned record of type `other` with its own receipt; it is **not** a verified person or organisation. If the batch also has real records, unmatched or ambiguous links are left unresolved for review rather than fabricating extra entities. Repeated names are linked within their source table only, not globally merged by name. Generic rows naming several things get neutral `listed together in source` links, never automatically `works with`, `delivers` or `funded by` claims.
 5. **Two ways to use a table.** *Add as records* brings every row in. *Fill in*
    uses only rows about records already in the map or added from another file

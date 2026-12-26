@@ -79,3 +79,19 @@ test("keeping a preview preserves original source and reversible changes on reop
     .filter({hasText:"Harbour Workshop"}).first();
   await expect(original.locator(".ml-data-source")).toHaveText("local-projects.csv");
 });
+
+test("a ledger keeps every payment, and says when a name repeats",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"ledger.csv",mimeType:"text/csv",buffer:Buffer.from(
+    "Name,Paid on,Amount\nAcorn Print,01/04/2024,120\nAcorn Print,02/05/2024,300\nFresh Foods,02/05/2024,96\nFresh Foods,02/05/2024,96\n,03/05/2024,15\n")});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  await expect(page.getByText("“Acorn Print” names 2 rows with different details")).toBeVisible();
+  await expect(page.getByText("1 row is an exact repeat")).toBeVisible();
+  await expect(page.getByText("1 source row was not included.")).toBeVisible();
+  await page.locator("summary").filter({hasText:"How Mossy understood your files"}).click();
+  await expect(page.getByText("No name in the “Name” column · 1")).toBeVisible();
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.locator(".ml-data-toggle").click();
+  await expect(page.getByRole("region",{name:"Records table"}).locator("tbody tr").filter({hasText:"Acorn Print"})).toHaveCount(2);
+});

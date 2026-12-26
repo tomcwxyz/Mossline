@@ -216,7 +216,14 @@ self.onmessage = (event: MessageEvent<AddCommand>) => {
       else {
         if (!result) throw Error("Nothing to add yet.");
         let graph = result;
-        for (const [keep, drop] of job.merges) graph = mergeRecords(graph, keep, drop);
+        // Three rows with one name arrive as overlapping pairs: follow a record that has already been combined.
+        const now = new Map<string, string>();
+        const current = (id: string) => { while (now.has(id)) id = now.get(id)!; return id; };
+        for (const [a, b] of job.merges) {
+          const keep = current(a), drop = current(b);
+          if (keep === drop) continue;
+          graph = mergeRecords(graph, keep, drop); now.set(drop, keep);
+        }
         post({ kind: "graph", id: job.id, graph });
       }
     } catch (error) {

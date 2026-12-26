@@ -140,7 +140,8 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
           // row was understood and no names/relationships need resolving.
           const cleanExample=!!starter&&requestedTarget==="new"&&m.problems.length===0
             &&result.report.sameName.length===0
-            &&result.report.tables.every(t=>t.used===t.rows&&t.unresolvedLinks===0&&t.skipped.length===0);
+            &&result.report.tables.every(t=>t.used===t.rows&&t.unresolvedLinks===0&&t.skipped.length===0
+              &&t.exactRepeats===0&&t.sharedIdentifier===0&&t.unnamedRows===0&&t.repeatedNames.length===0);
           if(cleanExample){
             send({kind:"finish",id:++request.current,merges:[]},
               "Opening the example map…",async final=>{
@@ -279,7 +280,9 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
   const exactCount = places?.placed.postcode ?? 0;
   const toLookUp = places?.postcodesToLookUp.length ?? 0;
   const omittedRows = report?.tables.reduce((total,table)=>total+
-    table.skipped.reduce((sum,skip)=>sum+skip.count,0),0)??0;
+    table.skipped.reduce((sum,skip)=>sum+(skip.reason==="Blank row"?0:skip.count),0),0)??0;
+  const exactRepeats = report?.tables.reduce((n,t)=>n+t.exactRepeats,0)??0;
+  const repeatedNames = (report?.tables.flatMap(t=>t.repeatedNames)??[]).sort((a,b)=>b.records-a.records);
   const addedByType = useMemo(() => {
     const m = new Map<NodeType, number>();
     for (const t of report?.tables ?? []) for (const [k, v] of Object.entries(t.added)) m.set(k as NodeType, (m.get(k as NodeType) ?? 0) + (v ?? 0));
@@ -511,12 +514,21 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
           {omittedRows.toLocaleString("en-GB")} source {omittedRows===1?"row was":"rows were"} not included.
           Check “How Mossy understood your files” to see why before saving.
         </p>}
+        {repeatedNames.length>0&&<p className="ml-add-warn" role="note">
+          “{repeatedNames[0].label}” names {repeatedNames[0].records.toLocaleString("en-GB")} rows with different details
+          {repeatedNames.length>1&&<>, and other names repeat too</>}. Mossy kept each row as its own record so nothing is lost.
+          If that column isn’t what each row is about, change how Mossy understood the file.
+        </p>}
+        {exactRepeats>0&&<p className="ml-add-warn" role="note">
+          {exactRepeats===1?"1 row is an exact repeat":exactRepeats.toLocaleString("en-GB")+" rows are exact repeats"} of another and will be shown once.
+          If they are separate events or payments, add a reference column to the file so Mossy can tell them apart.
+        </p>}
         {report.tables.some(t=>t.unresolvedLinks>0)&&<p className="ml-add-warn" role="alert">
           Some recorded relationships could not be matched to a record. They will not appear as lines.
           Check “How Mossy understood your files” before you open the map.
         </p>}
         {report.sameName.length>0&&<p className="ml-add-warn" role="note">
-          {report.sameName.length.toLocaleString("en-GB")} pairs share a name but have no matching identifier.
+          {report.sameName.length===1?"1 pair shares":report.sameName.length.toLocaleString("en-GB")+" pairs share"} a name but have no matching identifier.
           They will remain separate unless you choose to combine them below.
         </p>}
         <div className="ml-add-actions ml-add-actions--preview">
@@ -545,8 +557,13 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
                 {t.filledIn > 0 && <> · filled in {count(t.filledIn, "record")}</>}
                 {t.links > 0 && <> · {count(t.links, "link")}</>}</p>
               {t.skipped.length > 0 && <ul className="ml-add-skips">{t.skipped.map(s => <li key={s.reason}>{s.reason} · {s.count.toLocaleString("en-GB")}</li>)}</ul>}
+              {t.exactRepeats + t.sharedIdentifier + t.unnamedRows > 0 && <ul className="ml-add-skips">
+                {t.exactRepeats > 0 && <li>Exact repeats of another row, shown once · {t.exactRepeats.toLocaleString("en-GB")}</li>}
+                {t.sharedIdentifier > 0 && <li>Combined with a row that has the same identifier; its details are kept as evidence · {t.sharedIdentifier.toLocaleString("en-GB")}</li>}
+                {t.unnamedRows > 0 && <li>Main name was blank, so only the other names in the row were used · {t.unnamedRows.toLocaleString("en-GB")}</li>}</ul>}
+              {t.repeatedNames.length > 0 && <p className="ml-small">Kept as separate records: {t.repeatedNames.map(x => "“" + x.label + "” (" + x.records.toLocaleString("en-GB") + ")").join(", ")}</p>}
               {t.unresolvedLinks > 0 && <p className="ml-add-warn">{count(t.unresolvedLinks, "link")} could not be joined: the record named at one end
-                was not found, or more than one record has that name.</p>}
+                was not found, or more than one record has that name or ID.</p>}
             </li>)}
               {report.mapsAdded > 0 && <li><div className="ml-add-ledger-head"><strong>{count(report.mapsAdded, "Mossy map")}</strong></div>
                 <p>Records and links added as they were.</p></li>}</ul>
