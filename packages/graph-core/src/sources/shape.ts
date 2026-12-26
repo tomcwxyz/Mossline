@@ -18,6 +18,8 @@ export const recordTemplateSchema = z.object({
   /** Handle used by links in the same shape, e.g. "funder". */
   key: z.string().min(1).max(40),
   label: template,
+  /** The cell may list several names: each becomes a record, or means the row about it. "one": never split on commas. */
+  list: z.enum(["many", "one"]).optional(),
   /** "title": names a register writes in capitals ("ALLENDALE LARDER") are shown
    *  as "Allendale Larder"; the original stays in the record's source fields. */
   labelCase: z.enum(["title"]).optional(),
@@ -121,6 +123,36 @@ export function templateResolves(t: string | undefined, index: Map<string, numbe
   return [...t.matchAll(/\{([^}]+)\}/g)].every(m => m[1].split("|").some(alt => index.has(norm(alt))));
 }
 export const normaliseHeading = norm;
+
+const EMPTY_NAME = /^(n\/?a|none|nil|no|nobody|no one|tbc|tbd|not known|unknown|various|[-–—?.]+)$/i;
+const SUFFIX = /^(ltd|limited|inc|llp|plc|cic|cio)\.?$/i;
+/** The names listed in one cell. `known` (lower case) are names the table uses elsewhere, so they are never cut in two. */
+export function splitNames(cell: string, known: ReadonlySet<string> = new Set(), commas = true): string[] {
+  const is = (s: string) => known.has(s.toLocaleLowerCase("en-GB").replace(/\s+/g, " ").trim());
+  const strong = cell.split(/[;|\r\n]+/);
+  const out: string[] = [];
+  for (const part of strong) {
+    // Beside a stronger separator, a comma only divides names the table already uses.
+    const pieces = part.split(",");
+    const bits = commas && !is(part) && (strong.length === 1 || pieces.every(is)) ? pieces : [part];
+    for (let i = 0; i < bits.length;) {
+      // The longest run of pieces that together make a known name, else one piece (and its "Ltd").
+      let to = i + 1;
+      for (let j = bits.length; j > i + 1; j--) if (is(bits.slice(i, j).join(","))) { to = j; break; }
+      if (to === i + 1 && to < bits.length && SUFFIX.test(bits[to].trim())) to++;
+      let name = bits.slice(i, to).join(",").trim();
+      if (i > 0) name = name.replace(/^(and|&)\s+/i, "");
+      i = to;
+      const pair = is(name) ? [name] : name.split(/\s+(?:and|&)\s+/i);
+      out.push(...(pair.length === 2 && pair.every(is) ? pair : [name]));
+    }
+  }
+  const seen = new Set<string>();
+  return out.map(n => n.trim()).filter(n => {
+    const k = n.toLocaleLowerCase("en-GB");
+    return n && !EMPTY_NAME.test(n) && !seen.has(k) && !!seen.add(k);
+  });
+}
 
 const KEEP_UPPER = new Set(["CIC", "CIO", "UK", "NHS", "YMCA", "YWCA", "PCC", "PTA", "LLP", "PLC", "CVS", "RSPB", "RNLI", "BBC", "NE", "NW", "SE", "SW", "II", "III", "IV"]);
 const SMALL = new Set(["of", "and", "the", "for", "in", "on", "at", "to", "a", "an", "by", "with", "de", "la"]);

@@ -12,12 +12,27 @@ spreadsheet all go through the same engine. There are no separate importers.
    table per sheet; a JSON file gives a table per array of objects, with nested
    values flattened to dotted keys (`recipientOrganization.0.name`).
    (`packages/graph-core/src/sources/tables.ts`, `xlsx.ts`)
+   Messy sheets are read the same way (`findHeadingRow`):
+   - **Headings below a title.** When the first rows are mostly empty (a report
+     title, a date) and a fuller row of words follows, that row holds the
+     headings. The rows above are shown, never used as records, and the person
+     can choose another row.
+   - **Totals and notes.** A row such as `TOTAL,,£25,000` whose other cells are
+     only figures, or a lone `Source: …` under the table, is left out and
+     counted with its reason.
 2. **A shape says what a row means.** A shape is plain data (`shape.ts`): which
    records a row names, which columns are identifiers, places, tags or grant
    details, and which links it records. Built-in shapes (`builtin.ts`) cover
    360Giving, the Charity Commission register tables, Companies House and Kumu.
    Anything else gets a suggested shape from its headings (`recognise.ts`):
    grants, a list of records, rows naming several records, or a links table.
+   A column whose heading says it connects (*Partner organisations*, *Works
+   with*, *Reports to*, *Depends on*) and whose cells hold names becomes one
+   link per name, called what the heading calls it. Names split on `;`, `|` or
+   new lines, or on commas when there are none of those; names the table uses
+   elsewhere are never cut in two. A listed name means the row about it when
+   there is exactly one, otherwise it is a record of its own. A person can turn
+   each list off.
    The person can pick another reading, change the name column and type, or
    leave a table out.
 3. **Records join on identifiers, never on names** (`engine.ts`). Charity and

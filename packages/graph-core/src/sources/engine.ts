@@ -1,8 +1,8 @@
 import { parseGraphDocument, type GraphDocument, type GraphEdge, type GraphNode, type NodeType, type SourceOrigin } from "../schema";
 import { normaliseIdentifier, type IdScheme } from "./identifiers";
 import { readPolarity } from "../systems";
-import { headingIndex, render, sentenceCase, normaliseHeading, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
-import type { SourceTable } from "./tables";
+import { headingIndex, render, sentenceCase, normaliseHeading, splitNames, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
+import { isFigure, type SourceTable } from "./tables";
 
 /**
  * The one engine: tables + shapes → records and links, joined on identifiers
@@ -45,6 +45,14 @@ const coordinate = (v: string, lo: number, hi: number) => {
   if (!/^[+-]?\d+(\.\d+)?$/.test(v.trim())) return null;
   const n = Number(v); return n >= lo && n <= hi ? n : null;
 };
+
+/** Rows a spreadsheet adds for its reader: totals, and notes under the table. */
+function notARecord(row: string[], columns: number): string | null {
+  const cells = row.map(c => c.trim()).filter(Boolean);
+  if (cells.length > 1 && /^(grand|sub|overall)?[ -]?totals?\b[^a-z]*$/i.test(cells[0]) && cells.slice(1).every(isFigure)) return "A total, not a record";
+  if (cells.length === 1 && columns > 2 && /^((source|note|footnote)s?\s*:|\*)/i.test(cells[0])) return "A note, not a record";
+  return null;
+}
 
 interface Draft {
   n: number; row: string; table: string; file: string; shape: Shape; template: RecordTemplate;
@@ -117,6 +125,10 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     // links: those links carry each row's details, so nothing is lost by naming it once.
     const linkedByRow = new Set(shape.links.filter(l => l.fields === "row").flatMap(l => [l.from, l.to]).filter(e => typeof e === "string"));
     const system: SourceOrigin["system"] = table.format;
+    // Names this table gives its own rows, so a list of names is never cut in the wrong place.
+    const knownNames = new Set<string>();
+    if (shape.records.some(t => t.list)) for (const t of shape.records) if (t.fields === "row")
+      for (const row of table.rows) knownNames.add(render(t.label, row, index).toLocaleLowerCase("en-GB").replace(/\s+/g, " "));
     table.rows.forEach((row, r) => {
       const recordNumber = table.recordNumbers?.[r] ?? table.firstRecordNumber + r;
       const rowKey = table.name + "\u0000" + recordNumber;
@@ -127,15 +139,19 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           : rule.notEquals ? !!v && !rule.notEquals.some(e => e.toLowerCase() === v.toLowerCase()) : !!v;
         if (hit) { skip(rule.reason); return; }
       }
+      const extra = notARecord(row, table.headings.length);
+      if (extra) { skip(extra); return; }
       const receipt = (recordId: string): SourceOrigin => ({ system, recordId, fileName: table.file, recordNumber, shape: shape.name });
       const local = new Map<string, number>();
+      const lists = new Map<string, number[]>();
       const made: number[] = [];
       let unnamed = false;
       for (const t of shape.records) {
         if (t.when && !render(t.when, row, index)) continue;
         const rawLabel = render(t.label, row, index);
         if (!rawLabel) { if (t.fields === "row") unnamed = true; continue; }
-        const label = t.labelCase === "title" ? titleCaseName(rawLabel) : rawLabel;
+        for (const oneName of t.list ? splitNames(rawLabel, knownNames, t.list === "many") : [rawLabel]) {
+        const label = t.labelCase === "title" ? titleCaseName(oneName) : oneName;
         const fallback = t.typeFallback ?? "other";
         const typeText = render(t.type, row, index);
         const mapped = t.typeMap ? Object.entries(t.typeMap).find(([k]) => k.toLowerCase() === typeText.toLowerCase())?.[1] : undefined;
@@ -174,7 +190,9 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           longitude: coordinate(render(t.place?.longitude, row, index), -180, 180),
           postcode: pc, receipt: receipt(t.key + ":" + (ids[0] ?? locals[0] ?? label)),
           primary: t.fields !== undefined, existingOnly: !!t.existingOnly });
-        local.set(t.key, n); made.push(n);
+        if (t.list) lists.set(t.key, [...(lists.get(t.key) ?? []), n]); else local.set(t.key, n);
+        made.push(n);
+        }
       }
       for (const n of made) {
         const g = drafts[n].template.grant;
@@ -197,7 +215,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         // "To" may list several targets separated by "|", as Kumu allows.
         const tos: (Ref | null)[] = toRaw !== null && typeof l.to !== "string"
           ? toRaw.split("|").map(s => s.trim()).filter(Boolean).map(ref => ({ ref, scheme: (l.to as { scheme?: IdScheme }).scheme }))
-          : [end(l.to)];
+          : typeof l.to === "string" && lists.has(l.to) ? lists.get(l.to)!.map(draft => ({ draft })) : [end(l.to)];
         if (!from || !type) return;
         const dir = l.direction ? render(l.direction, row, index).toLowerCase() || l.direction : "";
         tos.forEach((to, ti) => {
@@ -255,6 +273,14 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
   for (const [key, rows] of ownRows) {
     const mentionedAt = byKey.get(key), roots = new Set([...rows].map(find));
     if (mentionedAt !== undefined && roots.size === 1) union(mentionedAt, [...roots][0]);
+  }
+  // The same for a name in a list, whatever type or ID that row gives it.
+  const listed = drafts.filter(d => d.template.list);
+  if (listed.length) {
+    const about = (d: Draft) => d.table + "\u0000" + nameOf(d.label).replace(/\s+/g, " ");
+    const rows = new Map<string, Set<number>>();
+    for (const d of drafts) if (d.template.fields === "row") rows.set(about(d), (rows.get(about(d)) ?? new Set()).add(find(d.n)));
+    for (const d of listed) { const hit = rows.get(about(d)); if (hit?.size === 1) union(d.n, [...hit][0]); }
   }
   const localRoots = new Map<string, Set<number>>();
   for (const d of drafts) for (const l of d.local) for (const k of [l, d.file + "\u0000" + l]) localRoots.set(k, (localRoots.get(k) ?? new Set()).add(find(d.n)));
@@ -403,7 +429,8 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
   const filledNodes = new Set<string>();
   for (const [root, ds] of members) {
     if (!liveGroup.get(root)) continue;
-    const kept = ds.filter(d => keepRow.get(d.row));
+    // The row about a record speaks before a list that only names it.
+    const kept = ds.filter(d => keepRow.get(d.row)).sort((a, b) => Number(!!a.template.list) - Number(!!b.template.list));
     const hit = groupExisting.get(root);
     let node: GraphNode;
     if (hit) node = nodes.get(hit.id)!;

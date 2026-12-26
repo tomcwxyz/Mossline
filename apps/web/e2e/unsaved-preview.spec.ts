@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import {test,expect,type Page} from "@playwright/test";
 
 const source=[
@@ -94,4 +95,42 @@ test("a ledger keeps every payment, and says when a name repeats",async({page})=
   await page.getByRole("button",{name:"Preview my map"}).click();
   await page.locator(".ml-data-toggle").click();
   await expect(page.getByRole("region",{name:"Records table"}).locator("tbody tr").filter({hasText:"Acorn Print"})).toHaveCount(2);
+});
+
+test("a report with a title, totals and lists of partners is read, and each choice can be changed",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"partners-report.csv",mimeType:"text/csv",buffer:Buffer.from([
+    "Partnership report 2025,,,","Prepared by the team,,,","Organisation,Town,Staff,Partner organisations",
+    'Mill Shed,Leeds,4,"Tide House; New Loom"',"Tide House,Hull,9,","TOTAL,,13,"].join("\n"))});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  const totals=page.locator(".ml-add-totals");
+  await expect(totals).toContainText("3records found");
+  await expect(totals).toContainText("2recorded connections");
+  await page.getByText("How Mossy understood your files",{exact:true}).click();
+  await expect(page.locator(".ml-add-ledger")).toContainText("Headings read from row 3");
+  await expect(page.locator(".ml-add-ledger")).toContainText("A total, not a record · 1");
+
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  const adjust=page.getByRole("button",{name:/Adjust how Mossy reads your files/});
+  if(await adjust.isVisible())await adjust.click();
+  const connect=page.getByRole("checkbox",{name:"Connect to the names in “Partner organisations”"});
+  await expect(connect).toBeChecked();
+  const issues=await new AxeBuilder({page}).include(".ml-atlas").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations.map(v=>v.id)).toEqual([]);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({width:1280,height:900});
+  await connect.uncheck();
+  await page.getByRole("button",{name:"Check what this adds"}).click();
+  await expect(totals).toContainText("2records found");
+  await expect(totals).not.toContainText("connections");
+
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  const headings=page.getByLabel("Headings are on");
+  await expect(headings).toHaveValue("3");
+  await headings.selectOption("1");
+  await expect(page.getByLabel("Name column")).toHaveValue("Partnership report 2025");
+  await headings.selectOption("3");
+  await expect(page.getByLabel("Name column")).toHaveValue("Organisation");
 });

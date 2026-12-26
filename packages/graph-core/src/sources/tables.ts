@@ -17,6 +17,11 @@ export interface SourceTable {
   firstRecordNumber: number;
   /** Record numbers of each row, when rows were picked out of a larger file. */
   recordNumbers?: number[];
+  /** Record number of the heading row, when the source is a sheet or delimited text. */
+  headingRow?: number;
+  /** The heading row as written, and any rows above it (a report title, a date): kept so another row can be chosen. */
+  headingCells?: string[];
+  above?: { n: number; cells: string[] }[];
 }
 
 const MAX_COLUMNS = 400;
@@ -33,6 +38,68 @@ export function detectDelimiter(firstLine: string): "," | "\t" | ";" | "|" {
   if (counts["\t"] > 0 && counts["\t"] >= counts[","]) return "\t";
   const best = (Object.entries(counts) as [string, number][]).sort((a, b) => b[1] - a[1])[0];
   return (best[1] > 0 ? best[0] : ",") as "," | "\t" | ";" | "|";
+}
+
+/** The delimiter of a file whose first line may be a title rather than headings. */
+export function sniffDelimiter(body: string): "," | "\t" | ";" | "|" {
+  const lines = body.slice(0, 100_000).split(/\r?\n/).filter(l => l.trim()).slice(0, 20);
+  const first = detectDelimiter(lines[0] ?? "");
+  const times = (line: string, d: string) => line.replace(/"[^"]*"/g, "").split(d).length - 1;
+  const rest = lines.slice(1);
+  if (!rest.length || (times(lines[0], first) > 0 && rest.filter(l => times(l, first) > 0).length * 2 >= rest.length)) return first;
+  // Otherwise: the one that splits the most lines into the same number of columns.
+  let best = first, most = 1;
+  for (const d of ["\t", ";", "|", ","] as const) {
+    const sizes = new Map<number, number>();
+    for (const l of rest) { const n = times(l, d); if (n >= 2) sizes.set(n, (sizes.get(n) ?? 0) + 1); }
+    const agree = Math.max(0, ...sizes.values());
+    if (agree > most) { most = agree; best = d; }
+  }
+  return best;
+}
+
+/** Rows looked at to find the headings. */
+export const HEADING_WINDOW = 30;
+const FIGURE = /^[~<>(+-]*[£$€]?\s*-?\d[\d,.\s]*(?:%|k|m|bn)?\)?$/i;
+const DATE = /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\b/;
+export const isFigure = (v: string) => FIGURE.test(v.trim());
+const filled = (cells: string[]) => cells.filter(c => c && c.trim()).length;
+
+/**
+ * Which row holds the headings. Nearly always the first; but exported reports
+ * often put a title and a date above the table. Another row is chosen only when
+ * the rows above it are mostly empty and it reads like headings, not figures.
+ */
+export function findHeadingRow(rows: string[][]): number {
+  const seen = rows.slice(0, HEADING_WINDOW);
+  const widest = Math.max(0, ...seen.map(filled));
+  if (widest < 3) return 0;
+  const at = seen.findIndex(r => filled(r) >= Math.max(3, widest * 0.6));
+  if (at <= 0 || at === rows.length - 1) return 0;
+  const heading = (c: string) => !c.trim() || /^(19|20)\d\d$/.test(c.trim()) || (!isFigure(c) && !DATE.test(c.trim()) && c.length <= 200);
+  return seen[at].every(c => heading(c ?? "")) ? at : 0;
+}
+
+/** Rows of cells → a table, with its headings found or chosen. */
+export function tableFromGrid(source: Pick<SourceTable, "name" | "file" | "format">, grid: string[][], numbers?: number[],
+  at = findHeadingRow(grid)): SourceTable {
+  const n = (i: number) => numbers?.[i] ?? i + 1;
+  const headings = uniqueHeadings(grid[at].map(clean));
+  if (headings.length > MAX_COLUMNS) throw new Error(source.file + ": more than " + MAX_COLUMNS + " columns");
+  return { ...source, headings, rows: grid.slice(at + 1), firstRecordNumber: n(at + 1) ?? n(at) + 1,
+    ...(numbers ? { recordNumbers: numbers.slice(at + 1) } : {}),
+    headingRow: n(at), headingCells: grid[at], above: grid.slice(0, at).map((cells, i) => ({ n: n(i), cells })) };
+}
+
+/** The same table read with another row as its headings. */
+export function withHeadingRow(table: SourceTable, record: number): SourceTable {
+  if (!table.headingCells || table.headingRow === undefined) return table;
+  const above = table.above ?? [];
+  const grid = [...above.map(a => a.cells), table.headingCells, ...table.rows];
+  const numbers = table.recordNumbers ? [...above.map(a => a.n), table.headingRow, ...table.recordNumbers] : undefined;
+  const at = numbers ? numbers.indexOf(record) : record - 1;
+  if (at < 0 || at >= grid.length) return table;
+  return tableFromGrid({ name: table.name, file: table.file, format: table.format }, grid, numbers, at);
 }
 
 /**
@@ -90,19 +157,12 @@ const clean = (h: string) => h.replace(/^﻿/, "").trim();
 /** One delimited text file → one table. */
 export function readDelimited(file: string, text: string): SourceTable {
   const body = text.replace(/^﻿/, "");
-  const firstBreak = body.search(/\r?\n/);
-  const delimiter = detectDelimiter(firstBreak < 0 ? body : body.slice(0, firstBreak));
-  let headings: string[] | null = null;
-  const rows: string[][] = [];
-  const parser = new DelimitedParser(delimiter, cells => {
-    if (!headings) { headings = cells.map(clean); return; }
-    rows.push(cells);
-  });
+  const delimiter = sniffDelimiter(body);
+  const grid: string[][] = [];
+  const parser = new DelimitedParser(delimiter, cells => { grid.push(cells); });
   parser.push(body); parser.finish();
-  if (!headings) throw new Error(file + ": no heading row found");
-  const h = uniqueHeadings(headings);
-  if (h.length > MAX_COLUMNS) throw new Error(file + ": more than " + MAX_COLUMNS + " columns");
-  return { name: file, file, format: delimiter === "\t" ? "tsv" : "csv", headings: h, rows, firstRecordNumber: 2 };
+  if (!grid.length) throw new Error(file + ": no heading row found");
+  return tableFromGrid({ name: file, file, format: delimiter === "\t" ? "tsv" : "csv" }, grid);
 }
 
 /** Blank or repeated headings get a readable, distinct name rather than failing. */
