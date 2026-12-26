@@ -424,7 +424,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
         await settled(story.steps[i].view.lens);
         const lens = story.steps[i].view.lens;
         const section = lens === "network" || lens === "themes" || lens === "map"
-          ? document.querySelector<HTMLElement>(".ml-canvas > .ml-network, .ml-canvas > .ml-map") : null;
+          ? document.querySelector<HTMLElement>(".ml-lens-content > .ml-network, .ml-lens-content > .ml-map") : null;
         pictures.push(section ? await pictureOf(section).catch(() => null) : null);
       }
     } finally { motion.still = false; }
