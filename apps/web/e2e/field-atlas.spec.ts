@@ -192,6 +192,9 @@ test("the atlas has no detectable WCAG A/AA issues on its main views",async({pag
   await expect(page.locator(".ml-area-label").first()).toBeAttached();
   for(const view of ["Network","Map","Funding","Timeline"]){
     await lens(page,view).click();
+    // A lens fades in as it opens: check the settled view, not a half-drawn one.
+    await page.evaluate(()=>Promise.all(document.querySelector(".ml-lens-content")!.getAnimations({subtree:true})
+      .filter(a=>a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
     const result=await new AxeBuilder({page}).include(".ml-atlas")
       .withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
     expect(result.violations.map(v=>view+": "+v.id+" "+v.nodes.length)).toEqual([]);

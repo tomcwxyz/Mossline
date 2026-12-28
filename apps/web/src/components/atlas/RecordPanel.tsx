@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { LinkCreator, LinkEditor, RecordEditor, type EditingApi } from "./Editing";
 import {
-  APPROXIMATE_KEY, approximatePlace, edgePolarity, titleCaseName, type FeedbackLoop, describeApproximatePlace, describeIdentifier, evidenceReceipt, isRecorded, readAtlasLocation,
+  APPROXIMATE_KEY, approximatePlace, edgePolarity, titleCaseName, yearSeries, type YearSeries, type FeedbackLoop, describeApproximatePlace, describeIdentifier, evidenceReceipt, isRecorded, readAtlasLocation,
   type FundingFlow, type GraphDocument, type GraphEdge, type GraphNode, type Grouping, type SourceOrigin
 } from "@mossline/graph-core";
 import { TYPE_LABEL, formatMoney } from "./palette";
@@ -63,6 +63,31 @@ function Sources({ node }: { node: GraphNode }) {
   </section>;
 }
 
+/** One line of yearly figures. A year without a figure breaks the line; it is never drawn as zero. */
+function YearLine({ series }: { series: YearSeries }) {
+  const known = series.points.filter(p => p.value !== null);
+  const lo = Math.min(...known.map(p => p.value!)), hi = Math.max(...known.map(p => p.value!));
+  const y0 = series.points[0].year, y1 = series.points[series.points.length - 1].year;
+  const x = (year: number) => 4 + (y1 === y0 ? 0 : (year - y0) / (y1 - y0) * 192);
+  const y = (v: number) => hi === lo ? 20 : 35 - (v - lo) / (hi - lo) * 30;
+  const runs: string[][] = [[]];
+  let before: number | null = null;
+  for (const p of series.points) {
+    if (p.value === null || (before !== null && p.year - before > 1)) runs.push([]);
+    if (p.value !== null) { runs[runs.length - 1].push(x(p.year).toFixed(1) + "," + y(p.value).toFixed(1)); before = p.year; }
+  }
+  const first = known[0], last = known[known.length - 1];
+  return <>
+    <svg className="ml-year-line" viewBox="0 0 200 40" role="img"
+      aria-label={series.name + ": " + series.points.map(p => p.label + " " + (p.value === null ? "no figure" : p.text)).join(", ")}>
+      {runs.filter(r => r.length > 1).map((r, i) => <polyline key={i} points={r.join(" ")}/>)}
+      {known.map(p => <circle key={p.label} cx={x(p.year)} cy={y(p.value!)} r="2.4"/>)}
+    </svg>
+    <p className="ml-small"><span className="ml-mono">{first.text}</span> in {first.label} · <span className="ml-mono">{last.text}</span> in {last.label}
+      {known.length < series.points.length && <> · no figure for {series.points.filter(p => p.value === null).map(p => p.label).join(", ")}</>}</p>
+  </>;
+}
+
 function Receipt({ edge }: { edge: GraphEdge }) {
   const text = evidenceReceipt(edge);
   return <span className="ml-receipt" title={text}>{text}</span>;
@@ -101,6 +126,8 @@ export function RecordPanel({ source, view, node, flows, leads, totalRecords, to
     }
     return set;
   }, [node, links, fundersByRecipient, byId]);
+  // From the whole map: a filter hides links, not what a record's figures are.
+  const figures = useMemo(() => node ? yearSeries(source, node) : [], [source, node]);
   const funderFlows = useMemo(() => node?.type === "funder" ? flows.filter(f => f.funderId === node.id) : [], [node, flows]);
 
   if (!node) return <div className="ml-empty-panel">
@@ -177,6 +204,12 @@ export function RecordPanel({ source, view, node, flows, leads, totalRecords, to
       </section>;
     })()}
 
+    {figures.length > 0 && <section className="ml-panel-section" aria-label="Figures by year">
+      <h3 className="ml-section-title">Figures by year</h3>
+      <ul className="ml-year-list">{figures.slice(0, 6).map(s => <li key={s.id}><strong>{s.name}</strong><YearLine series={s}/></li>)}</ul>
+      <p className="ml-small">Each line has its own scale, so heights can’t be compared between lines.
+        {figures.length > 6 && <> {figures.length - 6} more are on the records below.</>}</p>
+    </section>}
     {node.type === "funder" && themeRows.length > 0 && <section className="ml-panel-section">
       <h3 className="ml-section-title">By {grouping && grouping.kind !== "funder" ? groupLabel.toLowerCase() : "theme"}</h3>
       <ul className="ml-mini-bars">{themeRows.map(([t, v]) => <li key={t}><span>{t}</span>

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import {test,expect,type Page} from "@playwright/test";
 
 const source=[
@@ -78,4 +79,101 @@ test("keeping a preview preserves original source and reversible changes on reop
   const original=page.getByRole("region",{name:"Records table"}).locator("tbody tr")
     .filter({hasText:"Harbour Workshop"}).first();
   await expect(original.locator(".ml-data-source")).toHaveText("local-projects.csv");
+});
+
+test("a ledger keeps every payment, and says when a name repeats",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"ledger.csv",mimeType:"text/csv",buffer:Buffer.from(
+    "Name,Paid on,Amount\nAcorn Print,01/04/2024,120\nAcorn Print,02/05/2024,300\nFresh Foods,02/05/2024,96\nFresh Foods,02/05/2024,96\n,03/05/2024,15\n")});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  await expect(page.getByText("“Acorn Print” names 2 rows with different details")).toBeVisible();
+  await expect(page.getByText("1 row is an exact repeat")).toBeVisible();
+  await expect(page.getByText("1 source row was not included.")).toBeVisible();
+  await page.locator("summary").filter({hasText:"How Mossy understood your files"}).click();
+  await expect(page.getByText("No name in the “Name” column · 1")).toBeVisible();
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.locator(".ml-data-toggle").click();
+  await expect(page.getByRole("region",{name:"Records table"}).locator("tbody tr").filter({hasText:"Acorn Print"})).toHaveCount(2);
+});
+
+test("a report with a title, totals and lists of partners is read, and each choice can be changed",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"partners-report.csv",mimeType:"text/csv",buffer:Buffer.from([
+    "Partnership report 2025,,,","Prepared by the team,,,","Organisation,Town,Staff,Partner organisations",
+    'Mill Shed,Leeds,4,"Tide House; New Loom"',"Tide House,Hull,9,","TOTAL,,13,"].join("\n"))});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  const totals=page.locator(".ml-add-totals");
+  await expect(totals).toContainText("3records found");
+  await expect(totals).toContainText("2recorded connections");
+  await page.getByText("How Mossy understood your files",{exact:true}).click();
+  await expect(page.locator(".ml-add-ledger")).toContainText("Headings read from row 3");
+  await expect(page.locator(".ml-add-ledger")).toContainText("A total, not a record · 1");
+
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  const adjust=page.getByRole("button",{name:/Adjust how Mossy reads your files/});
+  if(await adjust.isVisible())await adjust.click();
+  const connect=page.getByRole("checkbox",{name:"Connect to the names in “Partner organisations”"});
+  await expect(connect).toBeChecked();
+  const issues=await new AxeBuilder({page}).include(".ml-atlas").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations.map(v=>v.id)).toEqual([]);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({width:1280,height:900});
+  await connect.uncheck();
+  await page.getByRole("button",{name:"Check what this adds"}).click();
+  await expect(totals).toContainText("2records found");
+  await expect(totals).not.toContainText("connections");
+
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  const headings=page.getByLabel("Headings are on");
+  await expect(headings).toHaveValue("3");
+  await headings.selectOption("1");
+  await expect(page.getByLabel("Name column")).toHaveValue("Partnership report 2025");
+  await headings.selectOption("3");
+  await expect(page.getByLabel("Name column")).toHaveValue("Organisation");
+});
+
+async function review(page:Page,name:string,buffer:Buffer,checkFirst=false){
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name,mimeType:"text/csv",buffer});
+  // A less certain reading is shown for checking before the result.
+  if(checkFirst)await page.getByRole("button",{name:"Check what this adds"}).click();
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+}
+
+test("an attendance grid becomes links, and accents in older files survive",async({page})=>{
+  await review(page,"attendance.csv",Buffer.from("Name,Launch Jan,Workshop Feb\nZo\u00eb Caf\u00e9,x,x\nJo Pell,,x\n","latin1"));
+  await expect(page.locator(".ml-add-totals")).toContainText("4records found");
+  await expect(page.locator(".ml-add-totals")).toContainText("3recorded connections");
+  await page.getByText("How Mossy understood your files",{exact:true}).click();
+  await expect(page.locator(".ml-add-ledger")).toContainText("older Windows text");
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  await page.getByRole("checkbox",{name:/Connect to the 2 ticked columns: Launch Jan, Workshop Feb/}).uncheck();
+  await page.getByRole("button",{name:"Check what this adds"}).click();
+  await expect(page.locator(".ml-add-totals")).toContainText("2records found");
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.locator(".ml-data-toggle").click();
+  await expect(page.getByRole("region",{name:"Records table"})).toContainText("Zo\u00eb Caf\u00e9");
+});
+
+test("yearly figures are drawn in the record panel, with gaps left as gaps",async({page})=>{
+  await review(page,"wards.csv",Buffer.from("Ward,Indicator,2019,2020,2021,2022\nDalston,Low income (%),31.2,33.0,..,30.8\nHarringay,Low income (%),25.0,26.1,25.2,24.4\n"),true);
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await expect(page.getByRole("region",{name:"Unsaved map preview"})).toBeVisible();
+  await page.getByRole("button",{name:/Explore this record/}).click();
+  await expect(page.locator(".ml-inspector h2")).toHaveText("Low income (%)");
+  const figures=page.getByRole("region",{name:"Figures by year"});
+  await expect(figures.getByRole("listitem")).toHaveCount(2);
+  await expect(figures).toContainText("Harringay");
+  await expect(figures).toContainText("31.2 in 2019 · 30.8 in 2022 · no figure for 2021");
+  await expect(figures.getByRole("img",{name:"Dalston: 2019 31.2, 2020 33.0, 2021 no figure, 2022 30.8"})).toBeVisible();
+  const issues=await new AxeBuilder({page}).include("section[aria-label='Figures by year']").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations.map(v=>v.id)).toEqual([]);
+  // Finding one area hides the other's links, not its own figures.
+  await page.keyboard.press("/");
+  await page.keyboard.type("Low income");
+  await expect(figures.getByRole("listitem")).toHaveCount(2);
 });

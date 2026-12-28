@@ -1,9 +1,9 @@
 import { unzipSync, strFromU8 } from "fflate";
-import { uniqueHeadings, type SourceTable } from "./tables";
+import { tableFromGrid, type SourceTable } from "./tables";
 
 /**
  * A small, read-only Excel (.xlsx) reader: each sheet becomes a table, its
- * first non-empty row the headings. Values are read as displayed text; no
+ * headings found by the same rule as any other table. Values are read as displayed text; no
  * formulas are evaluated and no styles are kept.
  */
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
@@ -53,10 +53,7 @@ export function readXlsx(file: string, bytes: Uint8Array): SourceTable[] {
       if (cells.some(x => x && x.trim())) grid.push({ r, cells: Array.from(cells, x => x ?? "") });
     }
     if (!grid.length) continue;
-    const [head, ...body] = grid;
-    const headings = uniqueHeadings(head.cells.map(h => h.trim()));
-    tables.push({ name: file + " · " + name, file, format: "xlsx", headings,
-      rows: body.map(b => headings.map((_, i) => b.cells[i] ?? "")), firstRecordNumber: body[0]?.r ?? head.r + 1 });
+    tables.push(tableFromGrid({ name: file + " · " + name, file, format: "xlsx" }, grid.map(g => g.cells), grid.map(g => g.r)));
   }
   if (!tables.length) throw new Error(file + ": no sheets with data");
   return tables;

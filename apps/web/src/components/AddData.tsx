@@ -26,7 +26,7 @@ const ATTRIBUTION = "Approximate places use postcode data from the ONS Postcode 
   "contains Royal Mail data © Royal Mail copyright and database right 2026; source: Office for National Statistics, Open Government Licence v3.0. " +
   "Northern Ireland postcodes are not included.";
 
-type Plan = { include: boolean; match: number; use: UseMode; labelColumn: string; type: NodeType | "" };
+type Plan = { include: boolean; match: number; use: UseMode; labelColumn: string; type: NodeType | ""; without: string[] };
 type Phase = "choose" | "plan" | "review";
 export type AddTarget = "add" | "new";
 
@@ -35,8 +35,11 @@ const count = (n: number, one: string, many = one + "s") => n.toLocaleString("en
 const shapeOf = (t: TableInfo, p: Plan): Shape => {
   const m = t.matches[p.match]?.shape;
   if (!m || t.matches[p.match].builtIn || !m.records.length) return m;
-  const [first, ...rest] = m.records;
-  return { ...m, records: [{ ...first, ...(p.labelColumn ? { label: "{" + p.labelColumn + "}" } : {}),
+  // Lists of names the person asked not to connect.
+  const off = new Set(m.records.filter(r => (r.list || r.marks) && p.without.includes(r.key)).map(r => r.key));
+  const [first, ...others] = m.records;
+  const rest = others.filter(r => !off.has(r.key));
+  return { ...m, links: m.links.filter(l => !(typeof l.to === "string" && off.has(l.to))), records: [{ ...first, ...(p.labelColumn ? { label: "{" + p.labelColumn + "}" } : {}),
     ...(p.type ? { type: p.type, typeFallback: p.type } : {}) }, ...rest] };
 };
 
@@ -111,7 +114,7 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
       for (const t of m.tables) {
         const id = t.matches[0]?.shape.id ?? "";
         const fill = t.large || ALWAYS_FILL.has(id) || (register(t) && haveRecords);
-        next[t.name] = { include: true, match: 0, use: fill ? "fill" : "records", labelColumn: "", type: "" };
+        next[t.name] = { include: true, match: 0, use: fill ? "fill" : "records", labelColumn: "", type: "", without: [] };
       }
       const proposedTitle = name ?? (title || (m.tables[0]?.file.replace(/\.(csv|tsv|txt|json|xlsx)$/i, "").replace(/[_.-]+/g, " ") ?? m.maps[0]?.title ?? "New map"));
       setTables(m.tables); setMaps(m.maps.map(x => ({ ...x, include: true }))); setProblems(m.problems);
@@ -140,7 +143,8 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
           // row was understood and no names/relationships need resolving.
           const cleanExample=!!starter&&requestedTarget==="new"&&m.problems.length===0
             &&result.report.sameName.length===0
-            &&result.report.tables.every(t=>t.used===t.rows&&t.unresolvedLinks===0&&t.skipped.length===0);
+            &&result.report.tables.every(t=>t.used===t.rows&&t.unresolvedLinks===0&&t.skipped.length===0
+              &&t.exactRepeats===0&&t.sharedIdentifier===0&&t.unnamedRows===0&&t.repeatedNames.length===0);
           if(cleanExample){
             send({kind:"finish",id:++request.current,merges:[]},
               "Opening the example map…",async final=>{
@@ -210,8 +214,10 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
       setError("That paste is too large. Save it as a file and drop it here instead.");return;
     }
     const isJson=/^[\[{]/.test(source);
-    const first=source.split(/\r?\n/)[0];
-    if(!isJson && (!/[\r\n]/.test(source)||!/[\t,;]/.test(first))){
+    const lines=source.split(/\r?\n/).slice(0,20);
+    // Headings may sit below a title, so look for at least two lines that split into columns.
+    const table=/[\t,;]/.test(lines[0])||lines.filter(l=>(l.match(/[\t,;]/g)?.length??0)>=2).length>=2;
+    if(!isJson && (!/[\r\n]/.test(source)||!table)){
       setError("Paste a table with a heading row and at least one data row, or paste JSON. Free-form documents aren't supported here yet.");
       return;
     }
@@ -222,6 +228,15 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
 
   /* ---- 2. Plan ------------------------------------------------------------ */
   const update = (name: string, change: Partial<Plan>) => setPlans(p => ({ ...p, [name]: { ...p[name], ...change } }));
+  function chooseHeadings(name: string, row: number) {
+    send({ kind: "headings", id: ++request.current, table: name, row }, "Reading the table again…", m => {
+      if (m.kind !== "table") return;
+      setTables(all => all.map(t => t.name === name ? m.table : t));
+      // Column choices belong to the old headings.
+      update(name, { match: 0, labelColumn: "", type: "", without: [] });
+      setReport(null);
+    });
+  }
   const chosen = tables.filter(t => plans[t.name]?.include);
   // In a standalone links table, endpoints explicitly named by the source
   // become sparse records, not identities inferred from thin air.
@@ -279,7 +294,9 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
   const exactCount = places?.placed.postcode ?? 0;
   const toLookUp = places?.postcodesToLookUp.length ?? 0;
   const omittedRows = report?.tables.reduce((total,table)=>total+
-    table.skipped.reduce((sum,skip)=>sum+skip.count,0),0)??0;
+    table.skipped.reduce((sum,skip)=>sum+(skip.reason==="Blank row"?0:skip.count),0),0)??0;
+  const exactRepeats = report?.tables.reduce((n,t)=>n+t.exactRepeats,0)??0;
+  const repeatedNames = (report?.tables.flatMap(t=>t.repeatedNames)??[]).sort((a,b)=>b.records-a.records);
   const addedByType = useMemo(() => {
     const m = new Map<NodeType, number>();
     for (const t of report?.tables ?? []) for (const [k, v] of Object.entries(t.added)) m.set(k as NodeType, (m.get(k as NodeType) ?? 0) + (v ?? 0));
@@ -385,6 +402,7 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
             return <div className="ml-add-understanding-row" key={t.name}>
               <strong>{t.name}</strong>
               <span>{match?.shape.each??"Mossy needs your help reading this table."}</span>
+              {t.above.length>0&&<span>Its headings are on row {t.headingRow}. Above them: “{t.above[0]}”{t.above.length>1?" and more":""}.</span>}
               {(!match?.builtIn||match.missing.length>0)&&<em>Interpretation needs checking</em>}
             </div>;
           })}
@@ -421,7 +439,7 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
             {plan.include && match && <div className="ml-add-grid">
               <div className="ml-add-read">
                 <label className="ml-add-field"><span>Read as</span>
-                  <select value={plan.match} onChange={e => update(t.name, { match: Number(e.target.value), labelColumn: "", type: "" })}>
+                  <select value={plan.match} onChange={e => update(t.name, { match: Number(e.target.value), labelColumn: "", type: "", without: [] })}>
                     {t.matches.map((m, i) => <option key={i} value={i}>{m.builtIn ? m.shape.name : "Suggested: " + m.shape.name.toLowerCase()}</option>)}
                   </select></label>
                 <p className="ml-add-each">{shape.each}</p>
@@ -435,6 +453,14 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
                     <select value={plan.type || shape.records[0].type} onChange={e => update(t.name, { type: e.target.value as NodeType })}>
                       {TYPES.map(x => <option key={x} value={x}>{TYPE_LABEL[x].toLowerCase()}</option>)}</select></label>}
                 </div>}
+                {t.openingRows.length > 1 && (!match.builtIn || t.above.length > 0) && <label className="ml-add-field"><span>Headings are on</span>
+                  <select value={t.headingRow ?? ""} disabled={!!busy} onChange={e => chooseHeadings(t.name, Number(e.target.value))}>
+                    {t.openingRows.map(r => <option key={r.n} value={r.n}>Row {r.n}: {r.text}</option>)}</select></label>}
+                {!match.builtIn && match.shape.records.filter(r => r.list || r.marks).map(r => <label key={r.key} className="ml-add-include">
+                  <input type="checkbox" checked={!plan.without.includes(r.key)} onChange={e => update(t.name, { without: e.target.checked
+                    ? plan.without.filter(x => x !== r.key) : [...plan.without, r.key] })}/>
+                  <span>{r.marks ? "Connect to the " + r.marks.length + " ticked columns: " + r.marks.slice(0, 3).join(", ") + (r.marks.length > 3 ? "…" : "")
+                    : "Connect to the names in “" + r.label.replace(/[{}]/g, "") + "”"}</span></label>)}
                 {match.missing.length > 0 && <p className="ml-add-warn">Some of the columns this reading expects are missing:
                   {" " + match.missing.map(x => x.replace(/[{}]/g, "").split("|")[0]).join(", ")}.</p>}
                 {NAMES_PEOPLE.has(shape.id) && <p className="ml-add-warn">These rows name individuals. Add them only if you need them,
@@ -511,12 +537,21 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
           {omittedRows.toLocaleString("en-GB")} source {omittedRows===1?"row was":"rows were"} not included.
           Check “How Mossy understood your files” to see why before saving.
         </p>}
+        {repeatedNames.length>0&&<p className="ml-add-warn" role="note">
+          “{repeatedNames[0].label}” names {repeatedNames[0].records.toLocaleString("en-GB")} rows with different details
+          {repeatedNames.length>1&&<>, and other names repeat too</>}. Mossy kept each row as its own record so nothing is lost.
+          If that column isn’t what each row is about, change how Mossy understood the file.
+        </p>}
+        {exactRepeats>0&&<p className="ml-add-warn" role="note">
+          {exactRepeats===1?"1 row is an exact repeat":exactRepeats.toLocaleString("en-GB")+" rows are exact repeats"} of another and will be shown once.
+          If they are separate events or payments, add a reference column to the file so Mossy can tell them apart.
+        </p>}
         {report.tables.some(t=>t.unresolvedLinks>0)&&<p className="ml-add-warn" role="alert">
           Some recorded relationships could not be matched to a record. They will not appear as lines.
           Check “How Mossy understood your files” before you open the map.
         </p>}
         {report.sameName.length>0&&<p className="ml-add-warn" role="note">
-          {report.sameName.length.toLocaleString("en-GB")} pairs share a name but have no matching identifier.
+          {report.sameName.length===1?"1 pair shares":report.sameName.length.toLocaleString("en-GB")+" pairs share"} a name but have no matching identifier.
           They will remain separate unless you choose to combine them below.
         </p>}
         <div className="ml-add-actions ml-add-actions--preview">
@@ -544,9 +579,18 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
                 {Object.keys(t.added).length > 0 && <> · added {Object.entries(t.added).map(([k, v]) => v + " " + ((v === 1 ? TYPE_LABEL : TYPE_PLURAL)[k as NodeType]).toLowerCase()).join(", ")}</>}
                 {t.filledIn > 0 && <> · filled in {count(t.filledIn, "record")}</>}
                 {t.links > 0 && <> · {count(t.links, "link")}</>}</p>
+              {(tables.find(x => x.name === t.table)?.above.length ?? 0) > 0 && <p className="ml-small">Headings read from row {tables.find(x => x.name === t.table)!.headingRow}.
+                Above them, and not used: {tables.find(x => x.name === t.table)!.above.map(x => "“" + x + "”").join(", ")}</p>}
+              {tables.find(x => x.name === t.table)?.encoding === "windows-1252" && <p className="ml-small">Saved as older Windows text rather than UTF-8.
+                Check that accented letters look right.</p>}
               {t.skipped.length > 0 && <ul className="ml-add-skips">{t.skipped.map(s => <li key={s.reason}>{s.reason} · {s.count.toLocaleString("en-GB")}</li>)}</ul>}
+              {t.exactRepeats + t.sharedIdentifier + t.unnamedRows > 0 && <ul className="ml-add-skips">
+                {t.exactRepeats > 0 && <li>Exact repeats of another row, shown once · {t.exactRepeats.toLocaleString("en-GB")}</li>}
+                {t.sharedIdentifier > 0 && <li>Combined with a row that has the same identifier; its details are kept as evidence · {t.sharedIdentifier.toLocaleString("en-GB")}</li>}
+                {t.unnamedRows > 0 && <li>Main name was blank, so only the other names in the row were used · {t.unnamedRows.toLocaleString("en-GB")}</li>}</ul>}
+              {t.repeatedNames.length > 0 && <p className="ml-small">Kept as separate records: {t.repeatedNames.map(x => "“" + x.label + "” (" + x.records.toLocaleString("en-GB") + ")").join(", ")}</p>}
               {t.unresolvedLinks > 0 && <p className="ml-add-warn">{count(t.unresolvedLinks, "link")} could not be joined: the record named at one end
-                was not found, or more than one record has that name.</p>}
+                was not found, or more than one record has that name or ID.</p>}
             </li>)}
               {report.mapsAdded > 0 && <li><div className="ml-add-ledger-head"><strong>{count(report.mapsAdded, "Mossy map")}</strong></div>
                 <p>Records and links added as they were.</p></li>}</ul>

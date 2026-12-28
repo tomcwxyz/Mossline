@@ -12,12 +12,38 @@ spreadsheet all go through the same engine. There are no separate importers.
    table per sheet; a JSON file gives a table per array of objects, with nested
    values flattened to dotted keys (`recipientOrganization.0.name`).
    (`packages/graph-core/src/sources/tables.ts`, `xlsx.ts`)
+   Messy sheets are read the same way (`findHeadingRow`):
+   - **Headings below a title.** When the first rows are mostly empty (a report
+     title, a date) and a fuller row of words follows, that row holds the
+     headings. The rows above are shown, never used as records, and the person
+     can choose another row.
+   - **Totals and notes.** A row such as `TOTAL,,£25,000` whose other cells are
+     only figures, or a lone `Source: …` under the table, is left out and
+     counted with its reason.
+   - **Older text files.** Files that are not UTF-8 are read as Windows text or
+     UTF-16, worked out from their bytes (`text.ts`), so accents survive. The
+     review says when a file was read as older Windows text.
 2. **A shape says what a row means.** A shape is plain data (`shape.ts`): which
    records a row names, which columns are identifiers, places, tags or grant
    details, and which links it records. Built-in shapes (`builtin.ts`) cover
    360Giving, the Charity Commission register tables, Companies House and Kumu.
    Anything else gets a suggested shape from its headings (`recognise.ts`):
    grants, a list of records, rows naming several records, or a links table.
+   A column whose heading says it connects (*Partner organisations*, *Works
+   with*, *Reports to*, *Depends on*) and whose cells hold names becomes one
+   link per name, called what the heading calls it. Names split on `;`, `|` or
+   new lines, or on commas when there are none of those; names the table uses
+   elsewhere are never cut in two. A listed name means the row about it when
+   there is exactly one, otherwise it is a record of its own. A person can turn
+   each list off.
+   **Grids of ticks** (who came to what) link each row to the columns it ticks.
+   Two columns of crosses or ticks are enough; yes/no and 1/0 columns must fill
+   most of the table, because forms use them for consent and membership. The
+   link says *attended* only when the file does, otherwise *ticked for*.
+   **Figures by year** with a column naming the measure (*Indicator*, *KPI*)
+   link each area or organisation to what was measured, with the figures on the
+   link. Without a measure column they stay on the record. The record panel
+   draws them (`series.ts`): a missing year is a gap, never a zero.
    The person can pick another reading, change the name column and type, or
    leave a table out.
 3. **Records join on identifiers, never on names** (`engine.ts`). Charity and
@@ -27,6 +53,20 @@ spreadsheet all go through the same engine. There are no separate importers.
    record become one record with three receipts. Records with the same name
    but no shared identifier are listed for the person to merge or keep apart;
    people are never listed this way.
+   - **Within a file, a row is a record.** Two rows with the same name but
+     different details stay two records: two payments on one date, two grants
+     called "Core costs", two people called Sam Smith. Identical rows are shown
+     once and counted.
+   - **A file's own ID** (1, 2, 3…) joins rows only when the name agrees too,
+     because unrelated files often use the same numbers. A link to an ID that
+     means different things in different files is reported, not guessed.
+   - **Named once:** a funder, or an organisation or project listed once per
+     partner, is one record per name within its table. Its links carry each
+     row's details.
+   - **Every row is accounted for.** The report counts rows left out (with a
+     reason), exact repeats, rows combined on an identifier, rows with a blank
+     name, and names kept apart. `packages/graph-core/test/row-accounting.test.ts`
+     holds these promises.
 4. **Relationship-only input.** A standalone table containing `From`, `To` and relationship names can create a map even without a separate elements sheet. Each explicit endpoint name becomes a minimal, source-mentioned record of type `other` with its own receipt; it is **not** a verified person or organisation. If the batch also has real records, unmatched or ambiguous links are left unresolved for review rather than fabricating extra entities. Repeated names are linked within their source table only, not globally merged by name. Generic rows naming several things get neutral `listed together in source` links, never automatically `works with`, `delivers` or `funded by` claims.
 5. **Two ways to use a table.** *Add as records* brings every row in. *Fill in*
    uses only rows about records already in the map or added from another file
