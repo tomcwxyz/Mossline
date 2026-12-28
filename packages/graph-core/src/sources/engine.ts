@@ -1,8 +1,8 @@
 import { parseGraphDocument, type GraphDocument, type GraphEdge, type GraphNode, type NodeType, type SourceOrigin } from "../schema";
 import { normaliseIdentifier, type IdScheme } from "./identifiers";
 import { readPolarity } from "../systems";
-import { headingIndex, render, sentenceCase, normaliseHeading, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
-import type { SourceTable } from "./tables";
+import { headingIndex, isTick, render, sentenceCase, normaliseHeading, splitNames, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
+import { notARecord, type SourceTable } from "./tables";
 
 /**
  * The one engine: tables + shapes → records and links, joined on identifiers
@@ -117,6 +117,10 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     // links: those links carry each row's details, so nothing is lost by naming it once.
     const linkedByRow = new Set(shape.links.filter(l => l.fields === "row").flatMap(l => [l.from, l.to]).filter(e => typeof e === "string"));
     const system: SourceOrigin["system"] = table.format;
+    // Names this table gives its own rows, so a list of names is never cut in the wrong place.
+    const knownNames = new Set<string>();
+    if (shape.records.some(t => t.list)) for (const t of shape.records) if (t.fields === "row")
+      for (const row of table.rows) knownNames.add(render(t.label, row, index).toLocaleLowerCase("en-GB").replace(/\s+/g, " "));
     table.rows.forEach((row, r) => {
       const recordNumber = table.recordNumbers?.[r] ?? table.firstRecordNumber + r;
       const rowKey = table.name + "\u0000" + recordNumber;
@@ -127,15 +131,20 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           : rule.notEquals ? !!v && !rule.notEquals.some(e => e.toLowerCase() === v.toLowerCase()) : !!v;
         if (hit) { skip(rule.reason); return; }
       }
+      const extra = notARecord(row, table.headings.length);
+      if (extra) { skip(extra); return; }
       const receipt = (recordId: string): SourceOrigin => ({ system, recordId, fileName: table.file, recordNumber, shape: shape.name });
       const local = new Map<string, number>();
+      const lists = new Map<string, number[]>();
       const made: number[] = [];
       let unnamed = false;
       for (const t of shape.records) {
         if (t.when && !render(t.when, row, index)) continue;
-        const rawLabel = render(t.label, row, index);
-        if (!rawLabel) { if (t.fields === "row") unnamed = true; continue; }
-        const label = t.labelCase === "title" ? titleCaseName(rawLabel) : rawLabel;
+        const ticked = t.marks?.filter(h => isTick(row[index.get(normaliseHeading(h)) ?? -1] ?? ""));
+        const rawLabel = ticked ? ticked.join(" | ") : render(t.label, row, index);
+        if (!rawLabel) { if (t.fields === "row" || (t === shape.records[0] && t.when === undefined && shape.id.startsWith("suggested:") && !t.grant && !shape.records.some(x => x.fields === "row"))) unnamed = true; continue; }
+        for (const oneName of ticked ?? (t.list ? splitNames(rawLabel, knownNames, t.list === "many") : [rawLabel])) {
+        const label = t.labelCase === "title" ? titleCaseName(oneName) : oneName;
         const fallback = t.typeFallback ?? "other";
         const typeText = render(t.type, row, index);
         const mapped = t.typeMap ? Object.entries(t.typeMap).find(([k]) => k.toLowerCase() === typeText.toLowerCase())?.[1] : undefined;
@@ -174,7 +183,9 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           longitude: coordinate(render(t.place?.longitude, row, index), -180, 180),
           postcode: pc, receipt: receipt(t.key + ":" + (ids[0] ?? locals[0] ?? label)),
           primary: t.fields !== undefined, existingOnly: !!t.existingOnly });
-        local.set(t.key, n); made.push(n);
+        if (t.list || ticked) lists.set(t.key, [...(lists.get(t.key) ?? []), n]); else local.set(t.key, n);
+        made.push(n);
+        }
       }
       for (const n of made) {
         const g = drafts[n].template.grant;
@@ -197,7 +208,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         // "To" may list several targets separated by "|", as Kumu allows.
         const tos: (Ref | null)[] = toRaw !== null && typeof l.to !== "string"
           ? toRaw.split("|").map(s => s.trim()).filter(Boolean).map(ref => ({ ref, scheme: (l.to as { scheme?: IdScheme }).scheme }))
-          : [end(l.to)];
+          : typeof l.to === "string" && lists.has(l.to) ? lists.get(l.to)!.map(draft => ({ draft })) : [end(l.to)];
         if (!from || !type) return;
         const dir = l.direction ? render(l.direction, row, index).toLowerCase() || l.direction : "";
         tos.forEach((to, ti) => {
@@ -211,6 +222,9 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
               for (const [k, tpl] of Object.entries(l.properties ?? {})) { const v = render(tpl, row, index); if (v) f[k] = v; }
               const sign = readPolarity(render(l.polarity, row, index));
               if (sign) f.Polarity = sign;
+              // A link from a tick keeps the tick itself as its evidence.
+              const mark = to && "draft" in to && drafts[to.draft].template.marks ? drafts[to.draft].label : "";
+              if (mark) f[mark] = (row[index.get(normaliseHeading(mark))!] ?? "").trim();
               return Object.keys(f).length ? f : undefined;
             })(),
             receipt: receipt("link:" + (li + 1) + ":" + (ti + 1)),
@@ -218,7 +232,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         });
       });
       if (!made.length && !madeLinks.length) {
-        const nameColumn = templateColumns(shape.records.find(t => t.fields === "row")?.label).find(c => index.has(normaliseHeading(c)));
+        const nameColumn = templateColumns((shape.records.find(t => t.fields === "row") ?? shape.records[0])?.label).find(c => index.has(normaliseHeading(c)));
         skip(row.every(c => !c.trim()) ? "Blank row" : unnamed && nameColumn ? "No name in the “" + nameColumn + "” column"
           : !shape.records.length ? "A name is missing at one end of the link" : "Nothing in this row could be named");
         return;
@@ -255,6 +269,14 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
   for (const [key, rows] of ownRows) {
     const mentionedAt = byKey.get(key), roots = new Set([...rows].map(find));
     if (mentionedAt !== undefined && roots.size === 1) union(mentionedAt, [...roots][0]);
+  }
+  // The same for a name in a list, whatever type or ID that row gives it.
+  const listed = drafts.filter(d => d.template.list || d.template.marks);
+  if (listed.length) {
+    const about = (d: Draft) => d.table + "\u0000" + nameOf(d.label).replace(/\s+/g, " ");
+    const rows = new Map<string, Set<number>>();
+    for (const d of drafts) if (d.template.fields === "row") rows.set(about(d), (rows.get(about(d)) ?? new Set()).add(find(d.n)));
+    for (const d of listed) { const hit = rows.get(about(d)); if (hit?.size === 1) union(d.n, [...hit][0]); }
   }
   const localRoots = new Map<string, Set<number>>();
   for (const d of drafts) for (const l of d.local) for (const k of [l, d.file + "\u0000" + l]) localRoots.set(k, (localRoots.get(k) ?? new Set()).add(find(d.n)));
@@ -403,7 +425,8 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
   const filledNodes = new Set<string>();
   for (const [root, ds] of members) {
     if (!liveGroup.get(root)) continue;
-    const kept = ds.filter(d => keepRow.get(d.row));
+    // The row about a record speaks before a list that only names it.
+    const kept = ds.filter(d => keepRow.get(d.row)).sort((a, b) => Number(!!(a.template.list || a.template.marks)) - Number(!!(b.template.list || b.template.marks)));
     const hit = groupExisting.get(root);
     let node: GraphNode;
     if (hit) node = nodes.get(hit.id)!;
@@ -533,6 +556,8 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     };
     const source = end(l.from), target = end(l.to);
     if (!source || !target) { if (report) report.unresolvedLinks++; continue; }
+    // The diagonal of a who-knows-whom grid ticks each name against itself.
+    if (source === target && "draft" in l.to && drafts[l.to.draft].template.marks) continue;
     addEdge({ id: l.id, source, target, type: l.type, ...(l.direction ? { direction: l.direction } : {}),
       ...(l.description ? { description: l.description } : {}), origin: l.receipt, ...(l.fields ? { properties: l.fields } : {}) }, report);
   }

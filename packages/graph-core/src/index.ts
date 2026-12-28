@@ -39,6 +39,7 @@ export * from "./render-resolution";
 export * from "./graph-render-geometry";
 
 export * from "./field-atlas";
+export * from "./series";
 export * from "./field-atlas-annotations";
 export * from "./sources";
 export * from "./sources/the-list";

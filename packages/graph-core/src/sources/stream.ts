@@ -2,7 +2,7 @@ import type { GraphDocument } from "../schema";
 import type { PlannedTable } from "./engine";
 import { normaliseIdentifier } from "./identifiers";
 import { headingIndex, render, type Shape } from "./shape";
-import { DelimitedParser, detectDelimiter, uniqueHeadings, type SourceTable } from "./tables";
+import { DelimitedParser, findHeadingRow, HEADING_WINDOW, sniffDelimiter, tableFromGrid, uniqueHeadings, type SourceTable } from "./tables";
 
 /**
  * Very large register files (the whole Charity Commission register, a
@@ -57,43 +57,54 @@ export function rowMatcher(shape: Shape, headings: string[], wanted: Set<string>
 /** The heading row and first rows of a delimited file, from its opening bytes. */
 export function readHead(file: string, text: string, sampleRows = 8): SourceTable {
   const body = text.replace(/^﻿/, "");
-  const firstBreak = body.search(/\r?\n/);
-  const delimiter = detectDelimiter(firstBreak < 0 ? body : body.slice(0, firstBreak));
-  let headings: string[] | null = null;
-  const rows: string[][] = [];
-  const parser = new DelimitedParser(delimiter, cells => {
-    if (!headings) { headings = cells.map(h => h.trim()); return; }
-    if (rows.length < sampleRows) rows.push(cells);
-  });
+  const delimiter = sniffDelimiter(body);
+  const grid: string[][] = [];
+  const parser = new DelimitedParser(delimiter, cells => { if (grid.length < HEADING_WINDOW + sampleRows) grid.push(cells); });
   // The last line of a partial read may be cut off; leave it out.
   parser.push(body.slice(0, Math.max(body.lastIndexOf("\n"), 0)));
   parser.finish();
-  if (!headings) throw new Error(file + ": no heading row found");
-  return { name: file, file, format: delimiter === "\t" ? "tsv" : "csv", headings: uniqueHeadings(headings), rows, firstRecordNumber: 2 };
+  if (!grid.length) throw new Error(file + ": no heading row found");
+  const table = tableFromGrid({ name: file, file, format: delimiter === "\t" ? "tsv" : "csv" }, grid);
+  return { ...table, rows: table.rows.slice(0, sampleRows) };
 }
 
 /** Stream a delimited file, keeping only rows `keep` accepts, with their record numbers. */
 export async function streamDelimited(file: string, chunks: AsyncIterable<string>, keep: (row: string[], headings: string[]) => boolean,
   onProgress?: (rowsRead: number) => void): Promise<{ table: SourceTable; rowsRead: number }> {
-  let headings: string[] | null = null, delimiter: string | null = null, parser: DelimitedParser | null = null;
-  const rows: string[][] = [], numbers: number[] = [];
-  let read = 0, first = true;
-  for await (let chunk of chunks) {
-    if (first) { chunk = chunk.replace(/^﻿/, ""); first = false; }
-    if (!parser) {
-      const br = chunk.search(/\r?\n/);
-      delimiter = detectDelimiter(br < 0 ? chunk : chunk.slice(0, br));
-      parser = new DelimitedParser(delimiter, cells => {
-        if (!headings) { headings = uniqueHeadings(cells.map(h => h.trim())); return; }
-        read++;
-        if (keep(cells, headings)) { rows.push(cells); numbers.push(read + 1); }
-        if (onProgress && read % 50_000 === 0) onProgress(read);
-      });
-    }
-    parser.push(chunk);
+  let opening = "", body = false, delimiter = ",", parser: DelimitedParser | null = null;
+  let headings: string[] | null = null, at = 0, seen = 0;
+  const first: string[][] = [], rows: string[][] = [], numbers: number[] = [];
+  let read = 0;
+  const take = (cells: string[], n: number) => {
+    read++;
+    if (keep(cells, headings!)) { rows.push(cells); numbers.push(n); }
+    if (onProgress && read % 50_000 === 0) onProgress(read);
+  };
+  // The first rows wait until there are enough of them to tell which holds the headings.
+  const settle = () => {
+    if (headings || !first.length) return;
+    at = findHeadingRow(first);
+    headings = uniqueHeadings(first[at].map(h => h.trim()));
+    first.slice(at + 1).forEach((cells, i) => take(cells, at + 2 + i));
+  };
+  const start = () => {
+    opening = opening.replace(/^\uFEFF/, "");
+    delimiter = sniffDelimiter(opening);
+    parser = new DelimitedParser(delimiter, cells => {
+      seen++;
+      if (headings) take(cells, seen);
+      else if (first.push(cells) >= HEADING_WINDOW) settle();
+    });
+    parser.push(opening); opening = ""; body = true;
+  };
+  for await (const chunk of chunks) {
+    if (body) { parser!.push(chunk); continue; }
+    opening += chunk;
+    if (opening.length >= 100_000) start();
   }
-  parser?.finish();
+  if (!body) start();
+  parser!.finish(); settle();
   if (!headings) throw new Error(file + ": no heading row found");
-  return { table: { name: file, file, format: delimiter === "\t" ? "tsv" : "csv", headings, rows, firstRecordNumber: numbers[0] ?? 2,
-    recordNumbers: numbers }, rowsRead: read };
+  return { table: { name: file, file, format: delimiter === "\t" ? "tsv" : "csv", headings, rows, firstRecordNumber: numbers[0] ?? at + 2,
+    recordNumbers: numbers, headingRow: at + 1 }, rowsRead: read };
 }
