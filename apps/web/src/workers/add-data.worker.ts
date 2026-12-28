@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 import {
   applySources, mergeRecords, missingColumns, parseGraphDocument, placeByPostcode, readDelimited, readHead, readJson, readXlsx,
-  recogniseTable, rowMatcher, streamDelimited, summarisePlaces, wantedKeys,
+  recogniseTable, rowMatcher, streamDelimited, summarisePlaces, wantedKeys, withHeadingRow,
+  readText, TextReader, type TextEncoding,
   type GraphDocument, type PlacesSummary, type PlannedTable, type PostcodeCentroids, type Shape, type SourceResult,
   type SourceTable, type UseMode
 } from "@mossline/graph-core";
@@ -17,6 +18,8 @@ const MAX_WHOLE_FILE = 80_000_000;
 export type TableInfo = {
   name: string; file: string; format: SourceTable["format"]; headings: string[]; rows: number | null; bytes: number;
   sample: string[][]; large: boolean; matches: { shape: Shape; score: number; builtIn: boolean; missing: string[] }[];
+  /** Which row the headings came from, and the first rows to choose from instead. */
+  encoding: TextEncoding | null; headingRow: number | null; above: string[]; openingRows: { n: number; text: string }[];
 };
 export type MapFile = { file: string; title: string; nodes: number; edges: number };
 export type SameNameRow = { a: string; b: string; label: string; aType: string; bType: string; aSource: string; bSource: string;
@@ -27,12 +30,14 @@ export type AddReport = Omit<SourceResult, "graph" | "sameName"> & {
 };
 export type AddCommand =
   | { kind: "read"; id: number; files: File[] }
+  | { kind: "headings"; id: number; table: string; row: number }
   | { kind: "apply"; id: number; plans: { table: string; shape: Shape; use: UseMode }[]; maps: string[]; base: GraphDocument | null; title: string }
   | { kind: "exact"; id: number }
   | { kind: "finish"; id: number; merges: [string, string][] };
 export type AddMessage =
   | { kind: "stage"; id: number; message: string }
   | { kind: "tables"; id: number; tables: TableInfo[]; maps: MapFile[]; problems: { file: string; message: string }[] }
+  | { kind: "table"; id: number; table: TableInfo }
   | { kind: "result"; id: number; report: AddReport }
   | { kind: "exact-done"; id: number; found: number; asked: number; places: PlacesSummary; failed?: string }
   | { kind: "graph"; id: number; graph: GraphDocument }
@@ -40,6 +45,8 @@ export type AddMessage =
 
 const tables = new Map<string, SourceTable>();
 const largeFiles = new Map<string, File>();
+const sizes = new Map<string, number>();
+const encodings = new Map<string, TextEncoding>();
 const mossline = new Map<string, GraphDocument>();
 let result: GraphDocument | null = null;
 let centroids: PostcodeCentroids | null | undefined;
@@ -56,17 +63,28 @@ async function loadCentroids(): Promise<PostcodeCentroids | null> {
   return centroids;
 }
 
+const words = (cells: string[]) => cells.map(c => c.trim()).filter(Boolean).join(" · ").slice(0, 90);
 function info(table: SourceTable, bytes: number, large: boolean, rows: number | null): TableInfo {
+  sizes.set(table.name, bytes);
+  const above = table.above ?? [];
+  const opening = table.headingCells && !large ? [...above, { n: table.headingRow!, cells: table.headingCells },
+    ...table.rows.slice(0, 12).map((cells, i) => ({ n: table.recordNumbers?.[i] ?? table.firstRecordNumber + i, cells }))] : [];
   return { name: table.name, file: table.file, format: table.format, headings: table.headings, rows, bytes,
-    sample: table.rows.slice(0, 5), large,
+    sample: table.rows.slice(0, 5), large, encoding: encodings.get(table.file) ?? null, headingRow: table.headingRow ?? null, above: above.map(a => words(a.cells)).filter(Boolean).slice(0, 5),
+    openingRows: opening.map(r => ({ n: r.n, text: words(r.cells) })).filter(r => r.text).slice(0, 12),
     matches: recogniseTable(table).map(m => ({ ...m, missing: missingColumns(m.shape, table) })) };
 }
 
 async function read(id: number, files: File[]) {
-  tables.clear(); largeFiles.clear(); mossline.clear(); result = null;
+  tables.clear(); largeFiles.clear(); sizes.clear(); encodings.clear(); mossline.clear(); result = null;
   const out: TableInfo[] = [], maps: MapFile[] = [], problems: { file: string; message: string }[] = [];
   for (const file of files) {
     stage(id, "Reading " + file.name + "…");
+    const wholeText = async () => {
+      const r = readText(new Uint8Array(await file.arrayBuffer()));
+      encodings.set(file.name, r.encoding);
+      return r.text;
+    };
     try {
       const lower = file.name.toLowerCase();
       if (lower.endsWith(".xlsx")) {
@@ -76,7 +94,7 @@ async function read(id: number, files: File[]) {
         throw Error("Older .xls workbooks cannot be read. Save it as .xlsx or CSV.");
       } else if (lower.endsWith(".json")) {
         if (file.size > MAX_WHOLE_FILE) throw Error("This JSON file is too large to open here.");
-        const r = readJson(file.name, await file.text());
+        const r = readJson(file.name, await wholeText());
         if (r.kind === "mossline") {
           const g = parseGraphDocument(r.graph);
           mossline.set(file.name, g); maps.push({ file: file.name, title: g.title, nodes: g.nodes.length, edges: g.edges.length });
@@ -84,11 +102,13 @@ async function read(id: number, files: File[]) {
         else for (const t of r.tables) { tables.set(t.name, t); out.push(info(t, file.size, false, t.rows.length)); }
       } else if (file.size > LARGE_FILE) {
         // Only the heading and first rows now; the rest is streamed when used.
-        const head = readHead(file.name, await file.slice(0, 256_000).text());
+        const opening = new TextReader();
+        const head = readHead(file.name, opening.read(new Uint8Array(await file.slice(0, 256_000).arrayBuffer())));
+        encodings.set(file.name, opening.encoding);
         tables.set(head.name, head); largeFiles.set(head.name, file);
         out.push(info(head, file.size, true, null));
       } else {
-        const t = readDelimited(file.name, await file.text());
+        const t = readDelimited(file.name, await wholeText());
         tables.set(t.name, t); out.push(info(t, file.size, false, t.rows.length));
       }
     } catch (error) {
@@ -100,14 +120,14 @@ async function read(id: number, files: File[]) {
 
 async function* textChunks(file: File, onBytes: (n: number) => void): AsyncIterable<string> {
   const reader = file.stream().getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextReader();
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     onBytes(value.byteLength);
-    yield decoder.decode(value, { stream: true });
+    yield decoder.read(value);
   }
-  const rest = decoder.decode();
+  const rest = decoder.read(new Uint8Array(0), true);
   if (rest) yield rest;
 }
 
@@ -211,6 +231,13 @@ self.onmessage = (event: MessageEvent<AddCommand>) => {
   void (async () => {
     try {
       if (job.kind === "read") await read(job.id, job.files);
+      else if (job.kind === "headings") {
+        const t = tables.get(job.table);
+        if (!t || largeFiles.has(job.table)) throw Error("The headings of this file can't be changed here.");
+        const next = withHeadingRow(t, job.row);
+        tables.set(next.name, next);
+        post({ kind: "table", id: job.id, table: info(next, sizes.get(next.name) ?? 0, false, next.rows.length) });
+      }
       else if (job.kind === "apply") await apply(job.id, job);
       else if (job.kind === "exact") await exact(job.id);
       else {
