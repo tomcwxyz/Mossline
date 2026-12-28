@@ -1,7 +1,8 @@
 import { suggestFundingMapping } from "../funding";
 import { BUILT_IN_SHAPES } from "./builtin";
-import { headingIndex, normaliseHeading, parseShape, splitNames, templateResolves, type RecordTemplate, type Shape } from "./shape";
-import type { SourceTable } from "./tables";
+import { yearOf } from "../series";
+import { headingIndex, isNotTicked, isPlainTick, isTick, normaliseHeading, parseShape, splitNames, templateResolves, type RecordTemplate, type Shape } from "./shape";
+import { isFigure, notARecord, type SourceTable } from "./tables";
 
 /**
  * Recognising a table: score each known shape by the headings it needs, and
@@ -55,6 +56,31 @@ function connections(table: SourceTable, used: string[]) {
     if (!names.length || names.length * 2 < cells.length) return [];
     return [{ heading: h, ...rule, type: rule.type ?? short(h.replace(/\(.*?\)|[?:]+\s*$/g, "").trim().toLowerCase(), 80) }];
   }).slice(0, 4);
+}
+
+/**
+ * Columns that make a grid of ticks: who came to what, who has which skill.
+ * Crosses and ticks need two such columns. Yes/no and 1/0 are also how forms
+ * record consent or membership, so those must fill most of the table.
+ */
+function tickColumns(table: SourceTable, label: string): string[] {
+  const rows = table.rows.slice(0, 500).filter(row => !notARecord(row, table.headings.length));
+  const columns = table.headings.map((h, i) => ({ h, cells: rows.map(r => r[i] ?? "") }))
+    .filter(c => c.h !== label && !/^Column \d+$/.test(c.h) && !/[{}|]/.test(c.h) && c.h.length <= 300 && c.cells.some(v => isTick(v)));
+  const plain = columns.filter(c => c.cells.every(v => isPlainTick(v) || isNotTicked(v)));
+  if (plain.length >= 2) return plain.map(c => c.h).slice(0, 200);
+  const loose = columns.filter(c => c.cells.every(v => isTick(v) || isNotTicked(v)));
+  return loose.length >= 4 && loose.length >= (table.headings.length - 1) * 0.75 ? loose.map(c => c.h).slice(0, 200) : [];
+}
+/** Headings that are years, over cells that are mostly figures. */
+function yearColumns(table: SourceTable): string[] {
+  const rows = table.rows.slice(0, 500).filter(row => !notARecord(row, table.headings.length));
+  const years = table.headings.filter((h, i) => {
+    if (yearOf(h) === null) return false;
+    const cells = rows.map(r => (r[i] ?? "").trim()).filter(Boolean);
+    return cells.filter(isFigure).length * 2 >= cells.length;
+  });
+  return years.length >= 2 ? years : [];
 }
 
 /** What separates several tags in one cell. A comma counts only if a piece also turns up in another cell. */
@@ -112,6 +138,21 @@ export function suggestShape(table: SourceTable): Shape | null {
         ...(sign ? { polarity: brace(sign) } : {}), ...(dir ? { direction: brace(dir) } : {}) }] });
   }
 
+  // Figures by year with a column saying what is measured: each row is one measure of one thing.
+  const years = yearColumns(table);
+  const measure = pick(h, ["indicator", "indicatorname", "measure", "measurename", "metric", "metricname", "kpi", "statistic", "variable"]);
+  if (years.length && measure) {
+    const about = pick(h, ["organisation", "organisationname", "organization", "project", "programme", "name", "ward", "area", "areaname", "borough",
+      "district", "localauthority", "region", "county", "town", "city", "place"]) ||
+      h.find(x => x !== measure && !years.includes(x) && !/[{}|]/.test(x) && !ABOUT_ONLY.test(x) && !/\b(code|unit|source)\b/i.test(x)) || "";
+    if (about) return parseShape({ ...base, name: "Figures by year",
+      each: "Each row gives “" + short(about, 40) + "” yearly figures for one “" + short(measure, 40) + "”.",
+      records: [{ key: "about", label: brace(about), type: /organi[sz]ation/i.test(about) ? "organisation" : /project|programme/i.test(about) ? "project"
+        : /\b(ward|area|borough|district|authority|region|county|town|city|place)\b/i.test(about) ? "place" : "other" },
+        { key: "measure", type: "topic", label: brace(measure) }],
+      links: [{ from: "about", to: "measure", type: "has yearly figures for", direction: "directed", fields: "row" }] });
+  }
+
   // Repeated event/activity rows are records in their own right. Choosing
   // Organisation as the main label otherwise collapses several events into
   // one organisation and silently loses their dates and observations.
@@ -149,12 +190,19 @@ export function suggestShape(table: SourceTable): Shape | null {
     .filter(x => x.col && x.col !== label);
   // Cells listing partners, or who someone reports to, become links to each name. The heading is the
   // file's own word for the connection, so it is what the link is called.
-  const lists = connections(table, [label, typeCol, idCol, tags, description, region, ...named.map(n => n.col)].filter(Boolean));
+  const ticks = tickColumns(table, label);
+  const lists = connections(table, [label, typeCol, idCol, tags, description, region, ...named.map(n => n.col), ...ticks].filter(Boolean));
   const listRecords = lists.map((l, i): RecordTemplate => ({ key: "list" + (i + 1), label: brace(l.heading), list: l.one ? "one" : "many",
     type: l.organisation ? "organisation" : record.typeFallback! }));
   const listLinks = lists.map((l, i) => ({ from: "row", to: "list" + (i + 1), type: l.type,
     direction: l.directed ? "directed" as const : "undirected" as const, fields: [l.heading] }));
-  const connected = lists.length ? " It is connected to the names in " + lists.slice(0, 2).map(l => "“" + short(l.heading, 30) + "”").join(" and ") + "." : "";
+  if (ticks.length) {
+    listRecords.push({ key: "ticked", label: "", marks: ticks, type: "other" });
+    const attended = /attend|register|sign.?in/i.test(table.name) || table.rows.slice(0, 500).some(r => r.some(c => /^(attended|present)$/i.test(c.trim())));
+    listLinks.push({ from: "row", to: "ticked", type: attended ? "attended" : "ticked for", direction: "directed", fields: [] });
+  }
+  const tickNote = ticks.length ? " It is connected to each of the " + ticks.length + " columns it ticks." : "";
+  const connected = tickNote || (lists.length ? " It is connected to the names in " + lists.slice(0, 2).map(l => "“" + short(l.heading, 30) + "”").join(" and ") + "." : "");
   if (named.length) {
     const labelType = pick(h, ["project", "projectname", "programme", "initiative"]) === label ? "project" : record.type;
     return parseShape({ ...base, name: "Rows naming several records", each: "Each row names " + [label, ...named.map(n => n.col)].map(x => short(x, 25)).join(", ") + "." + connected,
