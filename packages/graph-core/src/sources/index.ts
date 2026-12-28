@@ -1,3 +1,4 @@
+export * from "./text";
 export * from "./tables";
 export * from "./xlsx";
 export * from "./identifiers";

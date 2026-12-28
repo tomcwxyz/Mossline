@@ -1,13 +1,17 @@
 import { parseGraphDocument, type GraphDocument, type GraphEdge, type GraphNode, type NodeType, type SourceOrigin } from "../schema";
 import { normaliseIdentifier, type IdScheme } from "./identifiers";
 import { readPolarity } from "../systems";
-import { headingIndex, render, sentenceCase, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
-import type { SourceTable } from "./tables";
+import { headingIndex, isTick, render, sentenceCase, normaliseHeading, splitNames, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
+import { notARecord, type SourceTable } from "./tables";
 
 /**
  * The one engine: tables + shapes → records and links, joined on identifiers
  * across files and with the map they are added to. It never joins on names;
  * matching names are returned for a person to decide.
+ *
+ * Rows are never lost quietly: two rows that share a name but say different
+ * things are two records, and every row left out or combined is counted in
+ * the table's report.
  */
 
 export type UseMode = "records" | "fill";
@@ -25,6 +29,7 @@ export function typeFromWord(value: string, fallback: NodeType): NodeType {
   const w = value.toLowerCase().replace(/[^a-z ]/g, "").trim();
   return TYPE_WORDS[w] ?? TYPE_WORDS[w.replace(/s$/, "")] ?? TYPE_WORDS[w.split(" ").pop() ?? ""] ?? fallback;
 }
+const MOST_SAME_NAME = 12;
 const HIDDEN = new Set(["false", "no", "0", "private", "internal"]);
 const labelKey = (shapeId: string, type: NodeType, label: string) =>
   "label:" + shapeId + ":" + type + ":" + label.toLocaleLowerCase("en-GB").replace(/\s+/g, " ").trim();
@@ -47,6 +52,8 @@ interface Draft {
   description: string; region: string; tags: string[]; properties: Record<string, string>; fields?: Record<string, string>;
   latitude: number | null; longitude: number | null; postcode: string;
   receipt: SourceOrigin; primary: boolean; existingOnly: boolean;
+  /** The row's whole content, when the row is about this record and nothing else identifies it. */
+  content?: string;
   grant?: { from: number; to: number; amount: string; currency: string; date: string; programme: string };
 }
 type Ref = { draft: number } | { ref: string; scheme?: IdScheme };
@@ -57,6 +64,14 @@ export interface TableReport {
   table: string; shape: string; use: UseMode; rows: number; used: number;
   skipped: { reason: string; count: number }[];
   added: Partial<Record<NodeType, number>>; filledIn: number; links: number; unresolvedLinks: number;
+  /** Rows identical to an earlier one; kept once, with every row as evidence. */
+  exactRepeats: number;
+  /** Rows combined because they share a registered number or the file's own ID. */
+  sharedIdentifier: number;
+  /** Rows whose main name was blank, so only the other names in them were used. */
+  unnamedRows: number;
+  /** Names on several rows with different details, kept as separate records (most repeated first). */
+  repeatedNames: { label: string; records: number }[];
 }
 export interface SameNameCandidate { a: string; b: string; label: string; aSource: string; bSource: string }
 export interface SourceResult {
@@ -91,14 +106,21 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     const { table, shape } = plan;
     const index = headingIndex(table.headings);
     const report: TableReport = { table: table.name, shape: shape.name, use: plan.use, rows: table.rows.length, used: 0,
-      skipped: [], added: {}, filledIn: 0, links: 0, unresolvedLinks: 0 };
+      skipped: [], added: {}, filledIn: 0, links: 0, unresolvedLinks: 0, exactRepeats: 0, sharedIdentifier: 0, unnamedRows: 0, repeatedNames: [] };
     reports.push(report);
     const skip = (reason: string) => {
       const s = report.skipped.find(x => x.reason === reason);
       if (s) s.count++; else report.skipped.push({ reason, count: 1 });
     };
     const publicCol = index.get("public");
+    // An organisation or project listed once per partner is one record with several
+    // links: those links carry each row's details, so nothing is lost by naming it once.
+    const linkedByRow = new Set(shape.links.filter(l => l.fields === "row").flatMap(l => [l.from, l.to]).filter(e => typeof e === "string"));
     const system: SourceOrigin["system"] = table.format;
+    // Names this table gives its own rows, so a list of names is never cut in the wrong place.
+    const knownNames = new Set<string>();
+    if (shape.records.some(t => t.list)) for (const t of shape.records) if (t.fields === "row")
+      for (const row of table.rows) knownNames.add(render(t.label, row, index).toLocaleLowerCase("en-GB").replace(/\s+/g, " "));
     table.rows.forEach((row, r) => {
       const recordNumber = table.recordNumbers?.[r] ?? table.firstRecordNumber + r;
       const rowKey = table.name + "\u0000" + recordNumber;
@@ -109,14 +131,20 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           : rule.notEquals ? !!v && !rule.notEquals.some(e => e.toLowerCase() === v.toLowerCase()) : !!v;
         if (hit) { skip(rule.reason); return; }
       }
+      const extra = notARecord(row, table.headings.length);
+      if (extra) { skip(extra); return; }
       const receipt = (recordId: string): SourceOrigin => ({ system, recordId, fileName: table.file, recordNumber, shape: shape.name });
       const local = new Map<string, number>();
+      const lists = new Map<string, number[]>();
       const made: number[] = [];
+      let unnamed = false;
       for (const t of shape.records) {
         if (t.when && !render(t.when, row, index)) continue;
-        const rawLabel = render(t.label, row, index);
-        if (!rawLabel) continue;
-        const label = t.labelCase === "title" ? titleCaseName(rawLabel) : rawLabel;
+        const ticked = t.marks?.filter(h => isTick(row[index.get(normaliseHeading(h)) ?? -1] ?? ""));
+        const rawLabel = ticked ? ticked.join(" | ") : render(t.label, row, index);
+        if (!rawLabel) { if (t.fields === "row" || (t === shape.records[0] && t.when === undefined && shape.id.startsWith("suggested:") && !t.grant && !shape.records.some(x => x.fields === "row"))) unnamed = true; continue; }
+        for (const oneName of ticked ?? (t.list ? splitNames(rawLabel, knownNames, t.list === "many") : [rawLabel])) {
+        const label = t.labelCase === "title" ? titleCaseName(oneName) : oneName;
         const fallback = t.typeFallback ?? "other";
         const typeText = render(t.type, row, index);
         const mapped = t.typeMap ? Object.entries(t.typeMap).find(([k]) => k.toLowerCase() === typeText.toLowerCase())?.[1] : undefined;
@@ -145,14 +173,19 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         for (const [name, tpl] of Object.entries(t.properties ?? {})) { const v = render(tpl, row, index); if (v) properties[name] = v; }
         const pc = extractPostcode(render(t.place?.postcode, row, index)) || extractPostcode(render(t.place?.address, row, index));
         const n = drafts.length;
+        const fields = fieldsFor(t.fields, table.headings, row);
+        const namedOnce = !t.grant && linkedByRow.has(t.key) && type !== "person" && type !== "other";
+        const ownRow = t.fields === "row" && !t.existingOnly && plan.use === "records" && !ids.length && !locals.length && !namedOnce;
         drafts.push({ n, row: rowKey, table: table.name, file: table.file, shape, template: t, label, type, ids, local: locals,
           key: labelKey(shape.id, type, label), description: render(t.description, row, index), region: render(t.region, row, index),
-          tags, properties, fields: fieldsFor(t.fields, table.headings, row),
+          tags, properties, fields, ...(ownRow ? { content: JSON.stringify(fields) } : {}),
           latitude: coordinate(render(t.place?.latitude, row, index), -90, 90),
           longitude: coordinate(render(t.place?.longitude, row, index), -180, 180),
           postcode: pc, receipt: receipt(t.key + ":" + (ids[0] ?? locals[0] ?? label)),
           primary: t.fields !== undefined, existingOnly: !!t.existingOnly });
-        local.set(t.key, n); made.push(n);
+        if (t.list || ticked) lists.set(t.key, [...(lists.get(t.key) ?? []), n]); else local.set(t.key, n);
+        made.push(n);
+        }
       }
       for (const n of made) {
         const g = drafts[n].template.grant;
@@ -175,7 +208,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         // "To" may list several targets separated by "|", as Kumu allows.
         const tos: (Ref | null)[] = toRaw !== null && typeof l.to !== "string"
           ? toRaw.split("|").map(s => s.trim()).filter(Boolean).map(ref => ({ ref, scheme: (l.to as { scheme?: IdScheme }).scheme }))
-          : [end(l.to)];
+          : typeof l.to === "string" && lists.has(l.to) ? lists.get(l.to)!.map(draft => ({ draft })) : [end(l.to)];
         if (!from || !type) return;
         const dir = l.direction ? render(l.direction, row, index).toLowerCase() || l.direction : "";
         tos.forEach((to, ti) => {
@@ -189,54 +222,133 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
               for (const [k, tpl] of Object.entries(l.properties ?? {})) { const v = render(tpl, row, index); if (v) f[k] = v; }
               const sign = readPolarity(render(l.polarity, row, index));
               if (sign) f.Polarity = sign;
+              // A link from a tick keeps the tick itself as its evidence.
+              const mark = to && "draft" in to && drafts[to.draft].template.marks ? drafts[to.draft].label : "";
+              if (mark) f[mark] = (row[index.get(normaliseHeading(mark))!] ?? "").trim();
               return Object.keys(f).length ? f : undefined;
             })(),
             receipt: receipt("link:" + (li + 1) + ":" + (ti + 1)),
             id: "src:" + shape.id + ":" + encodeURIComponent(table.file) + ":" + recordNumber + ":" + li + ":" + ti });
         });
       });
-      if (made.length || madeLinks.length) rowsOf.set(rowKey, { drafts: made, links: madeLinks, use: plan.use, report });
+      if (!made.length && !madeLinks.length) {
+        const nameColumn = templateColumns((shape.records.find(t => t.fields === "row") ?? shape.records[0])?.label).find(c => index.has(normaliseHeading(c)));
+        skip(row.every(c => !c.trim()) ? "Blank row" : unnamed && nameColumn ? "No name in the “" + nameColumn + "” column"
+          : !shape.records.length ? "A name is missing at one end of the link" : "Nothing in this row could be named");
+        return;
+      }
+      if (unnamed) report.unnamedRows++;
+      rowsOf.set(rowKey, { drafts: made, links: madeLinks, use: plan.use, report });
     });
   }
 
-  /* ---- Identity: union drafts that share an identifier, local ID or (within a shape) a label ---- */
+  /* ---- Identity ----
+   * Drafts are one record when they share a registered identifier, or a file's
+   * own ID and name (two files may both number their rows 1, 2, 3), or are the
+   * same row repeated. A record a row only mentions, such as a funder, is one
+   * record per name within a shape. */
   const parent = drafts.map((_, i) => i);
   const find = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
   const union = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb); };
   const byKey = new Map<string, number>();
   const join = (key: string, n: number) => { const seen = byKey.get(key); if (seen === undefined) byKey.set(key, n); else union(seen, n); };
+  const nameOf = (label: string) => label.toLocaleLowerCase("en-GB");
+  const ownRows = new Map<string, Set<number>>();
   for (const d of drafts) {
     for (const id of d.ids) join("id:" + id, d.n);
-    for (const l of d.local) join("local:" + l, d.n);
-    if (!d.ids.length && !d.local.length) join(d.key, d.n);
+    for (const l of d.local) join("local:" + l + "\u0000" + nameOf(d.label), d.n);
+    if (d.ids.length || d.local.length) continue;
+    if (d.content === undefined) join(d.key, d.n);
+    else {
+      join(d.key + "\u0000" + d.content, d.n);
+      const rows = ownRows.get(d.key) ?? new Set();
+      ownRows.set(d.key, rows.add(find(d.n)));
+    }
   }
-  // Existing records, found by identifier or (for re-imports of the same shape) by label key.
+  // A name mentioned elsewhere in the table means the row about it, when there is exactly one.
+  for (const [key, rows] of ownRows) {
+    const mentionedAt = byKey.get(key), roots = new Set([...rows].map(find));
+    if (mentionedAt !== undefined && roots.size === 1) union(mentionedAt, [...roots][0]);
+  }
+  // The same for a name in a list, whatever type or ID that row gives it.
+  const listed = drafts.filter(d => d.template.list || d.template.marks);
+  if (listed.length) {
+    const about = (d: Draft) => d.table + "\u0000" + nameOf(d.label).replace(/\s+/g, " ");
+    const rows = new Map<string, Set<number>>();
+    for (const d of drafts) if (d.template.fields === "row") rows.set(about(d), (rows.get(about(d)) ?? new Set()).add(find(d.n)));
+    for (const d of listed) { const hit = rows.get(about(d)); if (hit?.size === 1) union(d.n, [...hit][0]); }
+  }
+  const localRoots = new Map<string, Set<number>>();
+  for (const d of drafts) for (const l of d.local) for (const k of [l, d.file + "\u0000" + l]) localRoots.set(k, (localRoots.get(k) ?? new Set()).add(find(d.n)));
+
+  /* ---- Records already in the map ----
+   * Found by registered identifier; or, when the same shape is imported again,
+   * by the file's own ID, by the same row content, or by an unambiguous name.
+   * A shape suggested for one file says nothing about another file, so its
+   * rows only match records that came from a file of that name. */
   const existing = base?.nodes ?? [];
   const existingById = new Map(existing.map(n => [n.id, n]));
   const existingKey = new Map<string, GraphNode>();
+  const existingNamed = new Map<string, Set<GraphNode>>();
   for (const node of existing) {
     for (const id of node.identifiers ?? []) existingKey.set("id:" + id, node);
     if (node.id.startsWith("id:")) existingKey.set("id:" + node.id.slice(3), node);
-    for (const r of [node.origin, ...(node.receipts ?? [])]) if (r?.shape) existingKey.set("label:" + r.shape + ":" + node.label.toLocaleLowerCase("en-GB"), node);
+    for (const r of [node.origin, ...(node.receipts ?? [])]) if (r?.shape) {
+      const k = r.shape + ":" + nameOf(node.label);
+      existingNamed.set(k, (existingNamed.get(k) ?? new Set()).add(node));
+    }
   }
   const groupExisting = new Map<number, GraphNode>();
+  const claimed = new Set<string>();
+  const claim = (root: number, node: GraphNode) => { groupExisting.set(root, node); claimed.add(node.id); };
   for (const d of drafts) {
     const root = find(d.n);
     if (groupExisting.has(root)) continue;
-    for (const k of [...d.ids.map(i => "id:" + i), "label:" + d.shape.name + ":" + d.label.toLocaleLowerCase("en-GB")]) {
-      const hit = existingKey.get(k);
-      if (hit && (k.startsWith("id:") || !d.ids.length)) { groupExisting.set(root, hit); break; }
+    const hit = d.ids.map(i => existingKey.get("id:" + i)).find(Boolean);
+    if (hit) claim(root, hit);
+  }
+  const receiptsOf = (node: GraphNode) => [node.origin, ...(node.receipts ?? [])];
+  const byName = new Map<string, Map<number, Draft>>();
+  for (const d of drafts) {
+    const root = find(d.n);
+    if (d.ids.length || groupExisting.has(root)) continue;
+    const k = d.shape.name + ":" + nameOf(d.label);
+    const groups = byName.get(k) ?? new Map<number, Draft>();
+    if (!groups.has(root) || (d.primary && !groups.get(root)!.primary)) groups.set(root, d);
+    byName.set(k, groups);
+  }
+  for (const [k, groups] of byName) {
+    const candidates = existingNamed.get(k);
+    if (!candidates) continue;
+    const allowed = (d: Draft) => [...candidates].filter(n => !claimed.has(n.id) &&
+      (!d.shape.id.startsWith("suggested:") || (d.content === undefined && !d.local.length) || receiptsOf(n).some(r => r?.fileName === d.file)));
+    const size = (d: Draft) => Object.keys(d.fields ?? {}).length;
+    // Rows with the most detail choose first, so a sparse row cannot take a fuller row's record.
+    const waiting = [...groups].sort((x, y) => size(y[1]) - size(x[1]));
+    const unmatched: [number, Draft][] = [];
+    for (const [root, d] of waiting) {
+      const options = allowed(d);
+      // The same part played before (a row's own ID, or "funder: Riverside" as against "recipient: Riverside").
+      const same = options.find(n => d.content === undefined && receiptsOf(n).some(r => r?.shape === d.shape.name && r.recordId === d.receipt.recordId)) ??
+        options.find(n => d.fields && [n.properties ?? {}, ...receiptsOf(n).map(r => r?.fields ?? {})]
+          .some(have => Object.entries(d.fields!).every(([f, v]) => String((have as Record<string, unknown>)[f] ?? "") === v)));
+      if (same) claim(root, same); else unmatched.push([root, d]);
+    }
+    if (groups.size === 1 && candidates.size === 1 && unmatched.length === 1) {
+      const [root, d] = unmatched[0], [only] = allowed(d);
+      if (only) claim(root, only);
     }
   }
   const members = new Map<number, Draft[]>();
-  for (const d of drafts) { const r = find(d.n); members.set(r, [...(members.get(r) ?? []), d]); }
+  for (const d of drafts) { const r = find(d.n), m = members.get(r); if (m) m.push(d); else members.set(r, [d]); }
 
   /* ---- Resolve link endpoints ---- */
+  const push = <T>(map: Map<string, T[]>, key: string, value: T) => { const list = map.get(key); if (list) list.push(value); else map.set(key, [value]); };
   const batchLabel = new Map<string, number[]>();
   const fileLabel = new Map<string, number[]>();
   for (const [root, ds] of members) {
-    for (const lab of new Set(ds.map(d => d.label.toLocaleLowerCase("en-GB")))) batchLabel.set(lab, [...(batchLabel.get(lab) ?? []), root]);
-    for (const k of new Set(ds.map(d => d.file + "\u0000" + d.label.toLocaleLowerCase("en-GB")))) fileLabel.set(k, [...(fileLabel.get(k) ?? []), root]);
+    for (const lab of new Set(ds.map(d => d.label.toLocaleLowerCase("en-GB")))) push(batchLabel, lab, root);
+    for (const k of new Set(ds.map(d => d.file + "\u0000" + d.label.toLocaleLowerCase("en-GB")))) push(fileLabel, k, root);
   }
   const existingLabel = new Map<string, GraphNode[]>();
   for (const node of existing) { const k = node.label.toLocaleLowerCase("en-GB"); existingLabel.set(k, [...(existingLabel.get(k) ?? []), node]); }
@@ -251,8 +363,12 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       const e = existingKey.get("id:" + id);
       return e ? { node: e } : null;
     }
-    const d = byKey.get("local:" + ref.ref);
-    if (d !== undefined) return { root: find(d) };
+    // An ID means a record in the same file first. One used for different things is ambiguous.
+    for (const k of [...(file ? [file + "\u0000" + ref.ref] : []), ref.ref]) {
+      const hits = localRoots.get(k);
+      if (hits?.size === 1) return { root: [...hits][0] };
+      if (hits) return null;
+    }
     const lab = ref.ref.toLocaleLowerCase("en-GB");
     // A name in a links table means a record from the same file first (Kumu's
     // Connections sheet names its own Elements), then anywhere in this batch.
@@ -298,20 +414,26 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     identifiers: n.identifiers ? [...n.identifiers] : undefined }]));
   const nodeOf = new Map<number, string>();
   const usedIds = new Set(nodes.keys());
+  const copies = new Map<string, number>();
+  const freeId = (wanted: string) => {
+    let id = wanted, n = copies.get(wanted) ?? 1;
+    while (usedIds.has(id)) id = wanted + "~" + ++n;
+    copies.set(wanted, n); usedIds.add(id);
+    return id;
+  };
   let newRecords = 0, filledIn = 0;
   const filledNodes = new Set<string>();
   for (const [root, ds] of members) {
     if (!liveGroup.get(root)) continue;
-    const kept = ds.filter(d => keepRow.get(d.row));
+    // The row about a record speaks before a list that only names it.
+    const kept = ds.filter(d => keepRow.get(d.row)).sort((a, b) => Number(!!(a.template.list || a.template.marks)) - Number(!!(b.template.list || b.template.marks)));
     const hit = groupExisting.get(root);
     let node: GraphNode;
     if (hit) node = nodes.get(hit.id)!;
     else {
       const first = kept.find(d => !d.existingOnly) ?? kept[0];
       const ids = [...new Set(kept.flatMap(d => d.ids))];
-      let id = ids.length ? "id:" + ids[0] : first.local.length ? "src:" + first.shape.id + ":" + first.local[0] : first.key.replace(/^label:/, "src:");
-      while (usedIds.has(id)) id += "'";
-      usedIds.add(id);
+      const id = freeId(ids.length ? "id:" + ids[0] : first.local.length ? "src:" + first.shape.id + ":" + first.local[0] : first.key.replace(/^label:/, "src:"));
       node = { id, label: first.label, type: first.type, tags: [] };
       nodes.set(id, node);
       newRecords++;
@@ -389,22 +511,84 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       origin: { ...d.receipt, recordId: "grant:" + d.receipt.recordId }, properties: d.grant.date ? { "Award Date": d.grant.date } : {} }, report);
   }
 
-  /* ---- Links ---- */
+  /* ---- Links ----
+   * A links-only source is meaningful in its own right. Where there are no
+   * richer records at all, names written at each end become minimal,
+   * source-mentioned endpoints. Their identity/type is NOT verified.
+   *
+   * Do not do this when a real record table or base graph is present:
+   * unresolved names could be ambiguous and must still be reviewed.
+   */
+  const bareLinkTables = new Set(plans.filter(p=>p.use==="records" && p.shape.records.length===0 &&
+    p.shape.links.length>0).map(p=>p.table.name));
+  const canMentionEndpoints = drafts.length===0 && existing.length===0;
+  const mentioned = new Map<string,string>();
   for (const l of links) {
     if (!keepRow.get(l.row)) continue;
     const report = rowsOf.get(l.row)?.report;
-    const end = (ref: Ref) => {
+    const end = (ref: Ref):string|null => {
       const e = resolve(ref, l.file);
-      if (!e) return null;
-      if ("node" in e) return e.node.id;
-      return liveGroup.get(e.root) ? nodeOf.get(e.root) ?? null : null;
+      if(e){
+        if ("node" in e) return e.node.id;
+        return liveGroup.get(e.root) ? nodeOf.get(e.root) ?? null : null;
+      }
+      if(!canMentionEndpoints || !bareLinkTables.has(l.table) || !("ref" in ref) ||
+        (ref.scheme && ref.scheme!=="local"))return null;
+      const label=ref.ref.trim();
+      if(!label)return null;
+      // Identity is scoped to this source table, not globally guessed by name.
+      const key=l.table+"\u0000"+label.toLocaleLowerCase("en-GB");
+      let id=mentioned.get(key);
+      const receipt:SourceOrigin={...l.receipt,recordId:"mentioned:"+label};
+      if(!id){
+        id="src:mentioned:"+encodeURIComponent(l.table)+":"+encodeURIComponent(label.toLocaleLowerCase("en-GB"));
+        while(usedIds.has(id))id+="'";
+        usedIds.add(id);mentioned.set(key,id);
+        nodes.set(id,{id,label,type:"other",tags:[],origin:receipt,receipts:[receipt]});
+        newRecords++;
+        if(report)report.added.other=(report.added.other??0)+1;
+      }else{
+        const node=nodes.get(id)!;
+        if(!node.receipts?.some(x=>x.fileName===receipt.fileName&&x.recordNumber===receipt.recordNumber))
+          node.receipts=[...(node.receipts??[]),receipt];
+      }
+      return id;
     };
     const source = end(l.from), target = end(l.to);
     if (!source || !target) { if (report) report.unresolvedLinks++; continue; }
+    // The diagonal of a who-knows-whom grid ticks each name against itself.
+    if (source === target && "draft" in l.to && drafts[l.to.draft].template.marks) continue;
     addEdge({ id: l.id, source, target, type: l.type, ...(l.direction ? { direction: l.direction } : {}),
       ...(l.description ? { description: l.description } : {}), origin: l.receipt, ...(l.fields ? { properties: l.fields } : {}) }, report);
   }
   for (const r of reports) r.used = [...rowsOf.entries()].filter(([k, v]) => v.report === r && keepRow.get(k)).length;
+
+  /* ---- Rows that became part of another row's record, and names kept apart ---- */
+  const apart = new Map<TableReport, Map<string, { label: string; records: number }>>();
+  for (const [root, ds] of members) {
+    if (!liveGroup.get(root)) continue;
+    const rows = new Map<TableReport, Draft[]>();
+    for (const d of ds) {
+      const info = rowsOf.get(d.row);
+      if (!info || info.use !== "records" || d.template.fields !== "row" || d.template.existingOnly || !keepRow.get(d.row)) continue;
+      const list = rows.get(info.report); if (list) list.push(d); else rows.set(info.report, [d]);
+    }
+    for (const [report, list] of rows) {
+      const seen = new Set<string>();
+      for (const d of list) {
+        const content = JSON.stringify(d.fields);
+        if (seen.has(content)) report.exactRepeats++;
+        else if (seen.size && (d.ids.length || d.local.length)) report.sharedIdentifier++;
+        seen.add(content);
+      }
+      const names = apart.get(report) ?? new Map<string, { label: string; records: number }>();
+      apart.set(report, names);
+      const k = nameOf(list[0].label), entry = names.get(k);
+      if (entry) entry.records++; else names.set(k, { label: list[0].label, records: 1 });
+    }
+  }
+  for (const [report, names] of apart) report.repeatedNames = [...names.values()].filter(x => x.records > 1)
+    .sort((a, b) => b.records - a.records).slice(0, 5);
 
   /* ---- Joins across files, and with the map ---- */
   const joinCounts = new Map<string, number>();
@@ -430,19 +614,22 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     // People are left out: two people sharing a name is common and not a lead.
     if (node.type === "person") continue;
     const k = nameKey(node.label);
-    if (k.length < 4) continue;
-    named.set(k, [...(named.get(k) ?? []), node]);
+    // A date or a number is not a name.
+    if (k.length < 4 || !/[a-z]/.test(k)) continue;
+    push(named, k, node);
   }
   const createdSet = new Set(created);
+  const rowOf = (n: GraphNode) => n.origin?.fileName ? n.origin.fileName + (n.origin.recordNumber ? " row " + n.origin.recordNumber : "") : "this map";
   for (const group of named.values()) {
-    if (group.length < 2 || !group.some(n => createdSet.has(n.id))) continue;
+    // A label on dozens of rows is a repeated heading or category, not a duplicate; the table's report says so.
+    if (group.length < 2 || group.length > MOST_SAME_NAME || !group.some(n => createdSet.has(n.id))) continue;
     for (let i = 0; i < group.length && sameName.length < 200; i++) for (let j = i + 1; j < group.length; j++) {
       const a = group[i], b = group[j];
       if (!createdSet.has(a.id) && !createdSet.has(b.id)) continue;
       const share = (a.identifiers ?? []).some(x => (b.identifiers ?? []).includes(x));
       const conflict = (a.identifiers ?? []).some(x => x.startsWith("GB-")) && (b.identifiers ?? []).some(x => x.startsWith("GB-"));
       if (share || conflict) continue;
-      sameName.push({ a: a.id, b: b.id, label: b.label, aSource: a.origin?.fileName ?? "this map", bSource: b.origin?.fileName ?? "this map" });
+      sameName.push({ a: a.id, b: b.id, label: b.label, aSource: rowOf(a), bSource: rowOf(b) });
     }
   }
 
@@ -455,9 +642,12 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
 export function mergeRecords(graph: GraphDocument, keepId: string, dropId: string): GraphDocument {
   const keep = graph.nodes.find(n => n.id === keepId), drop = graph.nodes.find(n => n.id === dropId);
   if (!keep || !drop || keepId === dropId) return graph;
+  // Where both records have a value the kept one is shown, so the other row's own values travel on its receipt.
+  const own = Object.fromEntries(Object.entries(drop.properties ?? {}).flatMap(([k, v]) => typeof v === "string" ? [[k, v]] : []));
+  const dropped = (drop.receipts ?? (drop.origin ? [drop.origin] : [])).map((r, i) => i === 0 && !r.fields && Object.keys(own).length ? { ...r, fields: own } : r);
   const merged: GraphNode = { ...keep, tags: [...new Set([...keep.tags, ...drop.tags])],
     identifiers: [...new Set([...(keep.identifiers ?? []), ...(drop.identifiers ?? [])])],
-    receipts: [...(keep.receipts ?? (keep.origin ? [keep.origin] : [])), ...(drop.receipts ?? (drop.origin ? [drop.origin] : []))],
+    receipts: [...(keep.receipts ?? (keep.origin ? [keep.origin] : [])), ...dropped],
     description: keep.description ?? drop.description, region: keep.region ?? drop.region,
     properties: { ...(drop.properties ?? {}), ...(keep.properties ?? {}),
       "Merged by you": [keep.properties?.["Merged by you"], drop.label + " (same name, confirmed on " + new Date().toISOString().slice(0, 10) + ")"].filter(Boolean).join("; ") } };

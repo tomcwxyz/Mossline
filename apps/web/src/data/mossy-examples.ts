@@ -9,7 +9,7 @@ export const MOSSY_EXAMPLES = [
     "focus": "Where are the cultural hotspots — and who connects them?",
     "lens": "map",
     "colour": "cobalt",
-    "facts": "122 mapped venues · 146 recorded links",
+    "facts": "122 mapped venues · 146 mapped links · 334 total records",
     "url": "/examples/after-dark.json"
   },
   {
@@ -45,7 +45,7 @@ export const MOSSY_EXAMPLES = [
     "focus": "Where does the money flow, and what changes over time?",
     "lens": "funding",
     "colour": "ochre",
-    "facts": "520 grants · 12 funders",
+    "facts": "520 grants · 12 funders · £17.45m awarded",
     "url": "/examples/follow-the-money.json"
   },
   {
@@ -57,7 +57,7 @@ export const MOSSY_EXAMPLES = [
     "focus": "What opened, expanded or disappeared — and when?",
     "lens": "timeline",
     "colour": "sea",
-    "facts": "301 dated events · 13 years",
+    "facts": "301 dated relationships · 2014–2026",
     "url": "/examples/changing-tides.json"
   }
 ] as const;

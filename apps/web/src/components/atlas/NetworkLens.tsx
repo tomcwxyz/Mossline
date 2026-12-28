@@ -6,8 +6,9 @@ import type { Point } from "./marginalia";
 import { MarkLayer, placeMarks, type MarkStyle, type StoryPin } from "./MarkLayer";
 import { copyCanvases, motion, registerLens } from "./snapshot";
 import { PIGMENTS, SKETCH_FONT, blobPath } from "./sketch";
-import { PALETTES, SHAPE, markSize, mix, type AtlasTheme } from "./palette";
+import { LINK_INKS, PALETTES, SHAPE, markSize, mix, type AtlasTheme } from "./palette";
 import { areasFromCommunities, placeUnlinked, terrain, themeLayout, type AtlasArea, type Positions } from "./layout";
+import {movedToConnect,dragConnection} from "../../lib/connection-gesture";
 
 export interface AtlasRoute { nodeIds: string[]; edgeIds: string[] }
 type Props = {
@@ -17,6 +18,11 @@ type Props = {
   selectedId: string | null;
   route: AtlasRoute | null;
   onPick: (id: string | null) => void;
+  /** Double-click a drawn record to open its inline editing controls. */
+  onEditNode?: (id: string) => void;
+  /** In Connect mode, drag one node to another to propose a recorded relationship. */
+  connectMode?: boolean;
+  onDragConnect?: (fromId: string, toId: string) => void;
   onUnavailable: () => void;
   /** Themes: the group of each record, and whether the grouping is a suggestion. */
   groupOf?: Map<string, string>;
@@ -53,7 +59,8 @@ const LAYOUTS = new Map<string, LayoutResult>();
 
 /** The Network and Themes lenses. Sigma draws the records; an SVG wash and
  *  HTML area names sit underneath and above it, following the camera. */
-export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, onPick, onUnavailable, groupOf, groupKey = "", groupName = "Source tags", suggested = false, alias, linkColour, linkKey = "", marks, pins, markStyle, frame, frameKey, sketch = false }: Props) {
+export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, onPick, onEditNode,
+  connectMode = false, onDragConnect, onUnavailable, groupOf, groupKey = "", groupName = "Source tags", suggested = false, alias, linkColour, linkKey = "", marks, pins, markStyle, frame, frameKey, sketch = false }: Props) {
   const sketched = sketch && mode === "themes";
   const filterId = "ml-wc-" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const selectedId = chosenId && alias?.has(chosenId) ? alias.get(chosenId)! : chosenId;
@@ -73,6 +80,17 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
   const sigmaRef = useRef<SigmaType | null>(null);
   const graphRef = useRef<GraphType | null>(null);
   const pick = useRef(onPick); pick.current = onPick;
+  const editNode = useRef(onEditNode); editNode.current = onEditNode;
+  const connecting = useRef(connectMode); connecting.current = connectMode;
+  const onConnect = useRef(onDragConnect); onConnect.current = onDragConnect;
+  const dragPreview = useRef<SVGLineElement>(null);
+  const dragStart = useRef<{id:string;x:number;y:number;moved:boolean}|null>(null);
+  const suppressClick = useRef(false);
+  const hideDrag = () => {
+    dragStart.current = null;
+    if(dragPreview.current)dragPreview.current.style.opacity = "0";
+  };
+
   const unavailable = useRef(onUnavailable); unavailable.current = onUnavailable;
   const focus = useRef<{ selected: string | null; neighbours: Set<string>; pencil: Set<string>;
     route: AtlasRoute | null; routeNodes: Set<string>; routeEdges: Set<string>; labelled: Set<string> }>({
@@ -85,6 +103,9 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
   const [wash, setWash] = useState<{ d: string; level: number }[]>([]);
   const [areas, setAreas] = useState<AtlasArea[]>([]);
   const palette = PALETTES[theme];
+  const [themeLinks,setThemeLinks]=useState(true);
+  const themeLinksRef=useRef(themeLinks);themeLinksRef.current=themeLinks;
+  const areaInk=(id:string)=>{let hash=0;for(const c of id)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;return LINK_INKS[theme][hash%LINK_INKS[theme].length];};
   const recorded = useMemo(() => graph.edges.filter(isRecorded).length, [graph]);
   const degree = useMemo(() => {
     const d = new Map(graph.nodes.map(n => [n.id, 0]));
@@ -146,6 +167,14 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     for (const e of graph.edges) { add(e.id); add(e.inferred ? "~" : "|"); }
     return `${graph.nodes.length}:${graph.edges.length}:${h >>> 0}`;
   }, [graph]);
+  // Group assignments can arrive after the lens mounts or change following an edit.
+  // Include the actual assignments in layout invalidation, not just the grouping kind.
+  const groupSignature=useMemo(()=>{
+    if(mode!=="themes")return "";
+    let h=2166136261;
+    for(const n of graph.nodes){const value=n.id+"\u0000"+(groupOf?.get(n.id)??"")+"\u0001";for(let i=0;i<value.length;i++){h^=value.charCodeAt(i);h=Math.imul(h,16777619);}}
+    return `${groupKey}:${suggested}:${groupOf?.size??0}:${h>>>0}`;
+  },[mode,graph,groupOf,groupKey,suggested]);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,7 +185,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     // Marks are sized in screen pixels; a phone-width canvas gets smaller ones.
     const narrow = (box?.clientWidth ?? 1000) < 600;
     const tall = (box?.clientHeight ?? 0) > (box?.clientWidth ?? 1);
-    const cacheKey = [signature, mode, mode === "themes" ? groupKey : "", narrow, tall].join("|");
+    const cacheKey = [signature, mode, groupSignature, narrow, tall].join("|");
 
     // 1. Layout first, off the main thread, while the renderer code loads. Sigma
     //    is only created once positions are final, so a large map is drawn once.
@@ -224,6 +253,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
           const pencil = e.inferred === true;
           // Links between areas are still ink, drawn quieter so each area stays legible.
           const bridge = !small && !pencil && community.size > 0 && community.get(e.source) !== community.get(e.target);
+          const themeBridge = mode === "themes" && !!groupOf?.get(e.source) && !!groupOf?.get(e.target) && groupOf.get(e.source)!==groupOf.get(e.target);
           const dir = e.direction ?? "directed";
           const typed = !pencil ? linkColour?.(e) ?? null : null;
           const sign = !pencil ? edgePolarity(e) : null;
@@ -232,7 +262,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
             // recorded line is one very long dash with a token gap.
             size: (pencil ? 1.2 : typed ? 1.1 : 0.8) * (small ? 1.6 : 1),
             color: pencil ? palette.pencil : typed ? mix(typed, palette.paper, bridge ? 0.55 : small ? 0.1 : 0.25) : bridge ? palette.inkFaint : small ? palette.ink : palette.inkSoft,
-            typed, inferred: pencil, sign: sign === "-" ? "−" : sign ?? "",
+            themeBridge, typed, inferred: pencil, sign: sign === "-" ? "−" : sign ?? "",
             // Arrows show which way a recorded link points; a mutual link points both ways.
             head: !pencil && dir !== "undirected" ? "arrow" : "none", tail: !pencil && dir === "mutual" ? "arrow" : "none",
             dashSize: pencil ? 2 : 1e6, gapSize: pencil ? 4 : 0.5
@@ -300,7 +330,11 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
                 ? { ...out, color: palette.pencilSoft, size: 1, visibility: "visible" }
                 : { ...out, color: attrs.typed ?? palette.ink, size: 2, visibility: "visible", zIndex: 2 };
             }
-            return inferred || mode === "themes" ? { ...out, visibility: "hidden" } : out;
+            if(inferred)return {...out,visibility:"hidden"};
+            if(mode==="themes")return attrs.themeBridge&&themeLinksRef.current&&graph.edges.length<=1800
+              ? {...out,color:attrs.typed?mix(attrs.typed,palette.paper,.52):mix(palette.types.other,palette.paper,.48),size:.85,head:"none",tail:"none",visibility:"visible"}
+              : {...out,visibility:"hidden"};
+            return out;
           },
           settings: {
             itemSizesReference: "screen", renderEdgeLabels: false, labelDensity: small ? 4 : 0.4, labelGridCellSize: small ? 40 : 130,
@@ -313,10 +347,57 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
         });
         sigmaRef.current = renderer;
         renderer.getCamera().setState(home());
-        renderer.on("clickNode", ({ node }) => pick.current(node));
+        // Direct manipulation is active only after the person chooses Connect.
+        // Normal navigation, drag-panning and double-click editing are unchanged.
+        renderer.on("downNode", ({node,event}) => {
+          if(!connecting.current || !onConnect.current)return;
+          if(event.original instanceof MouseEvent && event.original.button!==0)return;
+          const point = renderer?.getNodeDisplayData(node);
+          const centre = point&&renderer?renderer.framedGraphToViewport(point):{x:event.x,y:event.y};
+          dragStart.current={id:node,x:event.x,y:event.y,moved:false};
+          if(dragPreview.current){
+            dragPreview.current.setAttribute("x1",String(centre.x));
+            dragPreview.current.setAttribute("y1",String(centre.y));
+            dragPreview.current.setAttribute("x2",String(event.x));
+            dragPreview.current.setAttribute("y2",String(event.y));
+          }
+          event.preventSigmaDefault();
+        });
+        renderer.on("moveBody",({event})=>{
+          const drag=dragStart.current;
+          if(!drag||!connecting.current)return;
+          if(movedToConnect(drag,{x:event.x,y:event.y}))drag.moved=true;
+          if(drag.moved&&dragPreview.current){
+            dragPreview.current.setAttribute("x2",String(event.x));
+            dragPreview.current.setAttribute("y2",String(event.y));
+            dragPreview.current.style.opacity="1";
+          }
+        });
+        renderer.on("upNode",({node,event})=>{
+          const drag=dragStart.current;
+          if(!drag)return;
+          const result=dragConnection(drag.id,node,drag.moved,connecting.current);
+          hideDrag();
+          if(result){
+            event.preventSigmaDefault();
+            suppressClick.current=true;
+            window.setTimeout(()=>{suppressClick.current=false;},100);
+            onConnect.current?.(result.from,result.to);
+          }
+        });
+        renderer.on("upStage",hideDrag);
+        renderer.on("clickNode", ({ node }) => {
+          if(suppressClick.current)return;
+          pick.current(node);
+        });
+        renderer.on("doubleClickNode", ({ node }) => {
+          if (editNode.current) editNode.current(node);
+        });
         renderer.on("clickStage", () => pick.current(null));
         renderer.on("enterNode", () => { if (container.current) container.current.style.cursor = "pointer"; });
-        renderer.on("leaveNode", () => { if (container.current) container.current.style.cursor = ""; });
+        renderer.on("leaveNode", () => {
+          if (container.current) container.current.style.cursor=connecting.current?"crosshair":"";
+        });
         renderer.on("afterRender", syncOverlay);
         let replan: number | undefined;
         renderer.getCamera().on("updated", () => {
@@ -328,7 +409,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
           routeNodes: new Set(), routeEdges: new Set(), labelled: new Set() };
         lastFocus.current = "|";
         // Sketched areas are washes of their own, so the contours step aside.
-        setWash(graph.nodes.length <= 80 || sketched ? [] : terrain(placed.washed));
+        setWash(graph.nodes.length <= 80 || sketched || mode==="themes" ? [] : terrain(placed.washed));
         setAreas(placed.areas);
         builtFor.current = mode;
         setStatus("ready");
@@ -346,7 +427,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     // The renderer is rebuilt when the records, lens mode or palette change;
     // a palette change reuses the cached layout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, mode, theme, groupKey, linkKey, sketched]);
+  }, [signature, mode, theme, groupSignature, linkKey, sketched]);
 
   /** Selection and route labels are always shown, but never on top of each
    *  other: the selected record first, then the best-connected neighbours. */
@@ -497,7 +578,24 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     else if (action === "out") void c.zoomOut({ duration: 220 });
     else void c.animate(home(), { duration: 350 });
   };
+  // The split data table resizes the diagram without resizing the browser.
+  // Keep hit targets, overlays and the Sigma viewport in step with the layout.
+  useEffect(()=>{
+    if(!container.current)return;
+    const observer=new ResizeObserver(()=>{
+      sigmaRef.current?.resize();
+      sigmaRef.current?.refresh();
+    });
+    observer.observe(container.current);
+    return ()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    if(!connectMode)hideDrag();
+    if(container.current)container.current.style.cursor=connectMode?"crosshair":"";
+  },[connectMode]);
+  useEffect(()=>{sigmaRef.current?.refresh();},[themeLinks]);
   const suggestions = graph.edges.length - recorded;
+  const crossThemeCount=useMemo(()=>mode==="themes"?graph.edges.filter(e=>isRecorded(e)&&!!groupOf?.get(e.source)&&!!groupOf?.get(e.target)&&groupOf.get(e.source)!==groupOf.get(e.target)).length:0,[mode,graph,groupOf]);
   return <section ref={stage} className={"ml-network ml-network--" + mode + (sketched ? " is-sketched" : "")}
     aria-label={mode === "themes" ? "Records grouped by " + (suggested ? "suggested topics" : groupName.toLowerCase()) : "Complete Sigma network"}>
     <svg className="ml-wash" aria-hidden="true">
@@ -514,6 +612,10 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
         </filter>
       </defs>}
       <g ref={washGroup}>
+        {!sketched && areas.filter(a=>a.r&&a.kind!=="unlinked").map(a=><g key={a.id} className="ml-community-wash">
+          <circle cx={a.x} cy={a.y} r={a.r!*1.08} fill={areaInk(a.id)} fillOpacity={theme==="night"?.12:.09} stroke={areaInk(a.id)} strokeOpacity=".38" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+          <circle cx={a.x} cy={a.y} r={a.r!*.78} fill={areaInk(a.id)} fillOpacity=".045"/>
+        </g>)}
         {sketched && areas.filter(a => a.r).map((a, i) => {
           const pigment = PIGMENTS[theme][i % PIGMENTS[theme].length], r = a.r! * 1.04;
           const night = theme === "night";
@@ -532,14 +634,18 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
       </g>
     </svg>
     <div ref={container} className="ml-sigma-viewport" role="img"
-      aria-label={`${graph.nodes.length.toLocaleString("en-GB")} records and ${recorded.toLocaleString("en-GB")} recorded links. Use Browse records for a list.`}/>
+      aria-label={`${graph.nodes.length.toLocaleString("en-GB")} records and ${recorded.toLocaleString("en-GB")} recorded links. Open Data for the accessible record list.`}/>
+    <svg className="ml-connect-preview" aria-hidden="true" focusable="false">
+      <line ref={dragPreview} x1="0" y1="0" x2="0" y2="0"/>
+    </svg>
     <div ref={signLayer} className="ml-sign-layer" aria-hidden="true"/>
     <MarkLayer ref={markLayer} marks={marks} pins={pins} markStyle={markStyle}/>
     <div ref={areaLayer} className="ml-area-labels" aria-hidden="true">
       {areas.map(a => <div key={a.id} className={"ml-area-label ml-area-label--" + a.kind} data-x={a.x} data-y={a.y} data-r={a.r ?? 0}>
-        <span>{a.label}</span><small>{a.count.toLocaleString("en-GB")} records{a.kind === "suggested" ? " · suggested" : ""}</small>
+        <span style={a.kind!=="unlinked"?{borderBottom:"2px solid "+areaInk(a.id)}:undefined}>{a.label}</span><small>{a.count.toLocaleString("en-GB")} records{a.kind === "suggested" ? " · suggested" : ""}</small>
       </div>)}
     </div>
+    {mode==="themes"&&crossThemeCount>0&&graph.edges.length<=1800&&<button type="button" className="ml-theme-bridges" aria-pressed={themeLinks} onClick={()=>setThemeLinks(v=>!v)}>{themeLinks?"Hide":"Show"} {crossThemeCount.toLocaleString("en-GB")} cross-group links</button>}
     <div className="ml-zoom" role="group" aria-label="Zoom">
       <button type="button" aria-label="Zoom in" onClick={() => camera("in")}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button>
       <button type="button" aria-label="Zoom out" onClick={() => camera("out")}><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10"/></svg></button>
@@ -551,7 +657,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
       {status === "laying-out" ? "Arranging by recorded links… · " : ""}
       {graph.nodes.length.toLocaleString("en-GB")} records · {recorded.toLocaleString("en-GB")} recorded links
       {mode === "network" && <> · {suggestions.toLocaleString("en-GB")} suggestions</>}
-      {status === "error" && " · This device cannot draw the network; Browse records lists everything."}
+      {status === "error" && " · This device cannot draw the network; Data lists every record."}
     </p>
   </section>;
 }

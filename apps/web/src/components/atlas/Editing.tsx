@@ -23,7 +23,7 @@ const splitTags = (s: string) => [...new Set(s.split(/[,;|]/).map(t => t.trim())
 export interface EditingApi {
   graph: GraphDocument;
   editor: string;
-  add: (edits: Edit[]) => void;
+  add: (edits: Edit[]) => boolean;
   /** Start choosing a link's other end on the map. */
   pickTarget: (fromId: string) => void;
   picked: string | null;
@@ -47,6 +47,7 @@ export function RecordEditor({ node, api, onDone }: { node: GraphNode; api: Edit
   const [postcode, setPostcode] = useState(start.postcode ?? "");
   const [note, setNote] = useState("");
   const [removing, setRemoving] = useState(false);
+  const [validationError, setValidationError] = useState("");
   function save(event: FormEvent) {
     event.preventDefault();
     const now: NodeFields = { label: label.trim(), type, description: description.trim(), region: region.trim(), tags: splitTags(tags), postcode: postcode.trim().toUpperCase() };
@@ -54,8 +55,12 @@ export function RecordEditor({ node, api, onDone }: { node: GraphNode; api: Edit
     for (const k of Object.keys(now) as (keyof NodeFields)[])
       if (JSON.stringify(now[k]) !== JSON.stringify(start[k])) (set as Record<string, unknown>)[k] = now[k];
     if (!now.label) return;
-    if (Object.keys(set).length)
-      api.add([makeEdit({ kind: "update-node", id: node.id, set, was: nodeValues(node, Object.keys(set) as (keyof NodeFields)[]) }, api.editor, note)]);
+    if (set.tags && (set.tags.length > 40 || set.tags.some(tag => tag.length > 80))) {
+      setValidationError("Use up to 40 themes, each no longer than 80 characters. Nothing changed."); return;
+    }
+    setValidationError("");
+    if (Object.keys(set).length &&
+      !api.add([makeEdit({ kind: "update-node", id: node.id, set, was: nodeValues(node, Object.keys(set) as (keyof NodeFields)[]) }, api.editor, note)])) return;
     onDone();
   }
   return <form className="ml-edit-form" onSubmit={save} aria-label={"Edit " + node.label}>
@@ -69,6 +74,7 @@ export function RecordEditor({ node, api, onDone }: { node: GraphNode; api: Edit
       <label className="ml-edit-field"><span>Postcode</span><input value={postcode} maxLength={10} onChange={e => setPostcode(e.target.value)}/></label>
     </div>
     <Note value={note} onChange={setNote}/>
+    {validationError && <p role="alert" className="ml-add-warn">{validationError}</p>}
     <p className="ml-small">Saved as a change beside the imported record. What your files said is kept and can be restored.</p>
     <div className="ml-edit-actions">
       <button type="submit" className="ml-primary">Save changes</button>
@@ -79,7 +85,7 @@ export function RecordEditor({ node, api, onDone }: { node: GraphNode; api: Edit
         <p>Remove <strong>{node.label}</strong> and its links from this map? The source files are not changed, and you can undo this.</p>
         <div className="ml-edit-actions">
           <button type="button" className="ml-solid ml-danger" onClick={() => {
-            api.add([makeEdit({ kind: "remove-node", id: node.id, label: node.label }, api.editor, note)]); onDone();
+            if (api.add([makeEdit({ kind: "remove-node", id: node.id, label: node.label }, api.editor, note)])) onDone();
           }}>Remove</button>
           <button type="button" className="ml-quiet" onClick={() => setRemoving(false)}>Keep it</button>
         </div></div>}
@@ -115,12 +121,12 @@ export function LinkCreator({ from, api, onDone }: { from: GraphNode; api: Editi
     }
     edits.push(makeEdit({ kind: "add-edge", edge: { id: newRecordId(), source: from.id, target: targetRecord, type: type.trim(), direction,
       ...(sign !== "none" ? { properties: { Polarity: sign } } : {}) } }, api.editor, note));
-    api.add(edits); api.clearPicked(); onDone();
+    if (api.add(edits)) { api.clearPicked(); onDone(); }
   }
   return <form className="ml-edit-form" onSubmit={save} aria-label={"New link from " + from.label}>
     <p className="ml-edit-from"><TypeMark type={from.type}/><strong>{from.label}</strong> <span aria-hidden="true">{direction === "undirected" ? "—" : direction === "mutual" ? "↔" : "→"}</span></p>
     {target ? <p className="ml-edit-target"><TypeMark type={target.type}/><strong>{target.label}</strong>
-      <button type="button" className="ml-link-button" onClick={() => { setTargetId(null); api.clearPicked(); }}>Change</button></p>
+      <button type="button" className="ml-link-button" onClick={() => { setTargetId(null); setQuery(""); api.clearPicked(); }}>Change</button></p>
       : <>
         <label className="ml-edit-field"><span>Link to</span>
           <input value={query} placeholder="Type a name" onChange={e => setQuery(e.target.value)} autoFocus/></label>
@@ -158,8 +164,8 @@ export function LinkEditor({ edge, label, api, onDone }: { edge: GraphEdge; labe
     const now: EdgeFields = { type: type.trim(), direction, polarity: sign };
     const set: EdgeFields = {};
     for (const k of Object.keys(now) as (keyof EdgeFields)[]) if (now[k] !== start[k]) (set as Record<string, unknown>)[k] = now[k];
-    if (Object.keys(set).length && now.type)
-      api.add([makeEdit({ kind: "update-edge", id: edge.id, set, was: edgeValues(edge, Object.keys(set) as (keyof EdgeFields)[]) }, api.editor, note)]);
+    if (Object.keys(set).length && now.type &&
+      !api.add([makeEdit({ kind: "update-edge", id: edge.id, set, was: edgeValues(edge, Object.keys(set) as (keyof EdgeFields)[]) }, api.editor, note)])) return;
     onDone();
   }
   return <form className="ml-edit-form ml-edit-form--inline" onSubmit={save} aria-label={"Edit link " + label}>
@@ -175,7 +181,7 @@ export function LinkEditor({ edge, label, api, onDone }: { edge: GraphEdge; labe
       <button type="submit" className="ml-primary">Save</button>
       <button type="button" className="ml-quiet" onClick={onDone}>Cancel</button>
       <button type="button" className="ml-link-button ml-edit-remove" onClick={() => {
-        api.add([makeEdit({ kind: "remove-edge", id: edge.id, label }, api.editor, note)]); onDone();
+        if (api.add([makeEdit({ kind: "remove-edge", id: edge.id, label }, api.editor, note)])) onDone();
       }}>Remove link</button>
     </div>
   </form>;
@@ -194,9 +200,9 @@ export function RecordCreator({ api, onAdded }: { api: EditingApi; onAdded: (id:
     event.preventDefault();
     if (!label.trim()) return;
     const id = newRecordId();
-    api.add([makeEdit({ kind: "add-node", node: { id, label: label.trim(), type, tags: splitTags(tags),
+    if (!api.add([makeEdit({ kind: "add-node", node: { id, label: label.trim(), type, tags: splitTags(tags),
       ...(description.trim() ? { description: description.trim() } : {}),
-      ...(postcode.trim() ? { properties: { Postcode: postcode.trim().toUpperCase() } } : {}) } }, api.editor, note)]);
+      ...(postcode.trim() ? { properties: { Postcode: postcode.trim().toUpperCase() } } : {}) } }, api.editor, note)])) return;
     setLabel(""); setDescription(""); setTags(""); setPostcode(""); setNote("");
     onAdded(id);
   }
@@ -225,7 +231,7 @@ export function QuickEntry({ api }: { api: EditingApi }) {
   return <form className="ml-edit-form" aria-label="Quick entry" onSubmit={e => {
     e.preventDefault();
     if (!plans.length) return;
-    api.add(quickLinkEdits(plans, api.editor, type, note)); setText(""); setNote("");
+    if (api.add(quickLinkEdits(plans, api.editor, type, note))) { setText(""); setNote(""); }
   }}>
     <label className="ml-edit-field"><span>One link per line</span>
       <textarea rows={5} value={text} onChange={e => setText(e.target.value)} spellCheck={false}
