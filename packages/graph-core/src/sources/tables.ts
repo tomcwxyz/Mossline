@@ -63,6 +63,14 @@ export const HEADING_WINDOW = 30;
 const FIGURE = /^[~<>(+-]*[£$€]?\s*-?\d[\d,.\s]*(?:%|k|m|bn)?\)?$/i;
 const DATE = /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\b/;
 export const isFigure = (v: string) => FIGURE.test(v.trim());
+/** Rows a spreadsheet adds for its reader: totals, and notes under the table. */
+export function notARecord(row: string[], columns: number): string | null {
+  const cells = row.map(c => c.trim()).filter(Boolean);
+  if (cells.length > 1 && /^(grand|sub|overall)?[ -]?totals?\b[^a-z]*$/i.test(cells[0]) && cells.slice(1).every(isFigure)) return "A total, not a record";
+  if (cells.length === 1 && columns > 2 && /^((source|note|footnote)s?\s*:|\*)/i.test(cells[0])) return "A note, not a record";
+  return null;
+}
+
 const filled = (cells: string[]) => cells.filter(c => c && c.trim()).length;
 
 /**

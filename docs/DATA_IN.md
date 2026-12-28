@@ -20,6 +20,9 @@ spreadsheet all go through the same engine. There are no separate importers.
    - **Totals and notes.** A row such as `TOTAL,,£25,000` whose other cells are
      only figures, or a lone `Source: …` under the table, is left out and
      counted with its reason.
+   - **Older text files.** Files that are not UTF-8 are read as Windows text or
+     UTF-16, worked out from their bytes (`text.ts`), so accents survive. The
+     review says when a file was read as older Windows text.
 2. **A shape says what a row means.** A shape is plain data (`shape.ts`): which
    records a row names, which columns are identifiers, places, tags or grant
    details, and which links it records. Built-in shapes (`builtin.ts`) cover
@@ -33,6 +36,14 @@ spreadsheet all go through the same engine. There are no separate importers.
    elsewhere are never cut in two. A listed name means the row about it when
    there is exactly one, otherwise it is a record of its own. A person can turn
    each list off.
+   **Grids of ticks** (who came to what) link each row to the columns it ticks.
+   Two columns of crosses or ticks are enough; yes/no and 1/0 columns must fill
+   most of the table, because forms use them for consent and membership. The
+   link says *attended* only when the file does, otherwise *ticked for*.
+   **Figures by year** with a column naming the measure (*Indicator*, *KPI*)
+   link each area or organisation to what was measured, with the figures on the
+   link. Without a measure column they stay on the record. The record panel
+   draws them (`series.ts`): a missing year is a gap, never a zero.
    The person can pick another reading, change the name column and type, or
    leave a table out.
 3. **Records join on identifiers, never on names** (`engine.ts`). Charity and

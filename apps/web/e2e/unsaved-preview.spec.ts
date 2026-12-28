@@ -134,3 +134,46 @@ test("a report with a title, totals and lists of partners is read, and each choi
   await headings.selectOption("3");
   await expect(page.getByLabel("Name column")).toHaveValue("Organisation");
 });
+
+async function review(page:Page,name:string,buffer:Buffer,checkFirst=false){
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name,mimeType:"text/csv",buffer});
+  // A less certain reading is shown for checking before the result.
+  if(checkFirst)await page.getByRole("button",{name:"Check what this adds"}).click();
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+}
+
+test("an attendance grid becomes links, and accents in older files survive",async({page})=>{
+  await review(page,"attendance.csv",Buffer.from("Name,Launch Jan,Workshop Feb\nZo\u00eb Caf\u00e9,x,x\nJo Pell,,x\n","latin1"));
+  await expect(page.locator(".ml-add-totals")).toContainText("4records found");
+  await expect(page.locator(".ml-add-totals")).toContainText("3recorded connections");
+  await page.getByText("How Mossy understood your files",{exact:true}).click();
+  await expect(page.locator(".ml-add-ledger")).toContainText("older Windows text");
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  await page.getByRole("checkbox",{name:/Connect to the 2 ticked columns: Launch Jan, Workshop Feb/}).uncheck();
+  await page.getByRole("button",{name:"Check what this adds"}).click();
+  await expect(page.locator(".ml-add-totals")).toContainText("2records found");
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.locator(".ml-data-toggle").click();
+  await expect(page.getByRole("region",{name:"Records table"})).toContainText("Zo\u00eb Caf\u00e9");
+});
+
+test("yearly figures are drawn in the record panel, with gaps left as gaps",async({page})=>{
+  await review(page,"wards.csv",Buffer.from("Ward,Indicator,2019,2020,2021,2022\nDalston,Low income (%),31.2,33.0,..,30.8\nHarringay,Low income (%),25.0,26.1,25.2,24.4\n"),true);
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await expect(page.getByRole("region",{name:"Unsaved map preview"})).toBeVisible();
+  await page.getByRole("button",{name:/Explore this record/}).click();
+  await expect(page.locator(".ml-inspector h2")).toHaveText("Low income (%)");
+  const figures=page.getByRole("region",{name:"Figures by year"});
+  await expect(figures.getByRole("listitem")).toHaveCount(2);
+  await expect(figures).toContainText("Harringay");
+  await expect(figures).toContainText("31.2 in 2019 · 30.8 in 2022 · no figure for 2021");
+  await expect(figures.getByRole("img",{name:"Dalston: 2019 31.2, 2020 33.0, 2021 no figure, 2022 30.8"})).toBeVisible();
+  const issues=await new AxeBuilder({page}).include("section[aria-label='Figures by year']").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations.map(v=>v.id)).toEqual([]);
+  // Finding one area hides the other's links, not its own figures.
+  await page.keyboard.press("/");
+  await page.keyboard.type("Low income");
+  await expect(figures.getByRole("listitem")).toHaveCount(2);
+});

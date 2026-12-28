@@ -36,7 +36,7 @@ const shapeOf = (t: TableInfo, p: Plan): Shape => {
   const m = t.matches[p.match]?.shape;
   if (!m || t.matches[p.match].builtIn || !m.records.length) return m;
   // Lists of names the person asked not to connect.
-  const off = new Set(m.records.filter(r => r.list && p.without.includes(r.label)).map(r => r.key));
+  const off = new Set(m.records.filter(r => (r.list || r.marks) && p.without.includes(r.key)).map(r => r.key));
   const [first, ...others] = m.records;
   const rest = others.filter(r => !off.has(r.key));
   return { ...m, links: m.links.filter(l => !(typeof l.to === "string" && off.has(l.to))), records: [{ ...first, ...(p.labelColumn ? { label: "{" + p.labelColumn + "}" } : {}),
@@ -456,10 +456,11 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
                 {t.openingRows.length > 1 && (!match.builtIn || t.above.length > 0) && <label className="ml-add-field"><span>Headings are on</span>
                   <select value={t.headingRow ?? ""} disabled={!!busy} onChange={e => chooseHeadings(t.name, Number(e.target.value))}>
                     {t.openingRows.map(r => <option key={r.n} value={r.n}>Row {r.n}: {r.text}</option>)}</select></label>}
-                {!match.builtIn && match.shape.records.filter(r => r.list).map(r => <label key={r.key} className="ml-add-include">
-                  <input type="checkbox" checked={!plan.without.includes(r.label)} onChange={e => update(t.name, { without: e.target.checked
-                    ? plan.without.filter(x => x !== r.label) : [...plan.without, r.label] })}/>
-                  <span>Connect to the names in “{r.label.replace(/[{}]/g, "")}”</span></label>)}
+                {!match.builtIn && match.shape.records.filter(r => r.list || r.marks).map(r => <label key={r.key} className="ml-add-include">
+                  <input type="checkbox" checked={!plan.without.includes(r.key)} onChange={e => update(t.name, { without: e.target.checked
+                    ? plan.without.filter(x => x !== r.key) : [...plan.without, r.key] })}/>
+                  <span>{r.marks ? "Connect to the " + r.marks.length + " ticked columns: " + r.marks.slice(0, 3).join(", ") + (r.marks.length > 3 ? "…" : "")
+                    : "Connect to the names in “" + r.label.replace(/[{}]/g, "") + "”"}</span></label>)}
                 {match.missing.length > 0 && <p className="ml-add-warn">Some of the columns this reading expects are missing:
                   {" " + match.missing.map(x => x.replace(/[{}]/g, "").split("|")[0]).join(", ")}.</p>}
                 {NAMES_PEOPLE.has(shape.id) && <p className="ml-add-warn">These rows name individuals. Add them only if you need them,
@@ -580,6 +581,8 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
                 {t.links > 0 && <> · {count(t.links, "link")}</>}</p>
               {(tables.find(x => x.name === t.table)?.above.length ?? 0) > 0 && <p className="ml-small">Headings read from row {tables.find(x => x.name === t.table)!.headingRow}.
                 Above them, and not used: {tables.find(x => x.name === t.table)!.above.map(x => "“" + x + "”").join(", ")}</p>}
+              {tables.find(x => x.name === t.table)?.encoding === "windows-1252" && <p className="ml-small">Saved as older Windows text rather than UTF-8.
+                Check that accented letters look right.</p>}
               {t.skipped.length > 0 && <ul className="ml-add-skips">{t.skipped.map(s => <li key={s.reason}>{s.reason} · {s.count.toLocaleString("en-GB")}</li>)}</ul>}
               {t.exactRepeats + t.sharedIdentifier + t.unnamedRows > 0 && <ul className="ml-add-skips">
                 {t.exactRepeats > 0 && <li>Exact repeats of another row, shown once · {t.exactRepeats.toLocaleString("en-GB")}</li>}

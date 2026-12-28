@@ -867,6 +867,12 @@ body { background: var(--ml-paper); color: var(--ml-ink); }
 .ml-receipt-list summary { display: grid; grid-template-columns: 12px minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 4px 8px; list-style: none; cursor: pointer; }
 .ml-receipt-list summary::-webkit-details-marker { display: none; }
 .ml-receipt-list summary::before { content: "▸"; font-size: 10px; color: var(--ml-subtle); transition: transform .15s; }
+.ml-year-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 12px; }
+.ml-year-list strong { display: block; font-size: 13px; font-weight: 600; }
+.ml-year-list .ml-small { margin: 0; }
+.ml-year-line { display: block; width: 100%; max-width: 280px; height: auto; margin: 4px 0 2px; }
+.ml-year-line polyline { fill: none; stroke: var(--ml-ink); stroke-width: 1.4; }
+.ml-year-line circle { fill: var(--ml-ink); }
 .ml-receipt-list details[open] summary::before { transform: rotate(90deg); }
 .ml-receipt-list li > .ml-receipt:only-child { grid-column: 1 / -1; justify-self: start; }
 .ml-receipt-list dl { display: grid; gap: 3px; margin: 8px 0 4px; padding: 8px 10px; border-radius: var(--ml-radius-sm); background: var(--ml-sunken); font-size: 12px; }

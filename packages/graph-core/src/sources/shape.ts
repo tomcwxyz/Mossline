@@ -20,6 +20,8 @@ export const recordTemplateSchema = z.object({
   label: template,
   /** The cell may list several names: each becomes a record, or means the row about it. "one": never split on commas. */
   list: z.enum(["many", "one"]).optional(),
+  /** Columns of ticks: each one this row ticks becomes a record named by the column's heading. */
+  marks: z.array(z.string().max(300)).max(200).optional(),
   /** "title": names a register writes in capitals ("ALLENDALE LARDER") are shown
    *  as "Allendale Larder"; the original stays in the record's source fields. */
   labelCase: z.enum(["title"]).optional(),
@@ -123,6 +125,11 @@ export function templateResolves(t: string | undefined, index: Map<string, numbe
   return [...t.matchAll(/\{([^}]+)\}/g)].every(m => m[1].split("|").some(alt => index.has(norm(alt))));
 }
 export const normaliseHeading = norm;
+
+/** A tick in a grid. Yes and 1 count too, but only once a column is known to be part of a grid. */
+export const isTick = (v: string) => /^(x|✓|✔|☑|✅|•|●|\*|yes|y|1|true|attended|present)$/i.test(v.trim());
+export const isPlainTick = (v: string) => /^(x|✓|✔|☑|✅|•|●|\*|attended|present)$/i.test(v.trim());
+export const isNotTicked = (v: string) => /^(|no|n|0|false|-|–|—|☐|✗|✘|absent|apologies|n\/?a|did not attend|dna)$/i.test(v.trim());
 
 const EMPTY_NAME = /^(n\/?a|none|nil|no|nobody|no one|tbc|tbd|not known|unknown|various|[-–—?.]+)$/i;
 const SUFFIX = /^(ltd|limited|inc|llp|plc|cic|cio)\.?$/i;
