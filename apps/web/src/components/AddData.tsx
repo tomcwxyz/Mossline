@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { describeIdentifier, type GraphDocument, type NodeType, type Shape, type UseMode } from "@mossline/graph-core";
+import { describeIdentifier, mergePairs, unansweredPairs, type Edit, type EditedMap, type GraphDocument, type NodeType, type Shape, type UseMode } from "@mossline/graph-core";
 import type { AddCommand, AddMessage, AddReport, MapFile, TableInfo } from "../workers/add-data.worker";
 import { useAtlasTheme } from "./atlas/theme";
 import { ThemeButton, Wordmark } from "./atlas/Wordmark";
@@ -43,14 +43,18 @@ const shapeOf = (t: TableInfo, p: Plan): Shape => {
     ...(p.type ? { type: p.type, typeFallback: p.type } : {}) }, ...rest] };
 };
 
-export function AddData({ base, baseTitle, canAddToBase, startWith = "new", intent = "general", starter, onClose, onCommit, onPreview, onLargeFunding }: {
-  base: GraphDocument | null; baseTitle: string; canAddToBase: boolean; startWith?: AddTarget; intent?: "general" | "funding" | "the-list";
+const NO_ANSWERS: Pick<EditedMap, "merged" | "apart"> = { merged: new Map(), apart: [] };
+
+export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle, canAddToBase, startWith = "new", intent = "general", starter, onClose, onCommit, onPreview, onLargeFunding }: {
+  base: GraphDocument | null; baseTitle: string;
+  /** What has already been combined or kept apart in the open map, so it isn't asked again. */
+  answers?: Pick<EditedMap, "merged" | "apart">; editor?: string; canAddToBase: boolean; startWith?: AddTarget; intent?: "general" | "funding" | "the-list";
   /** Optional fictional source files, opened through exactly the same parser as a real upload. */
   starter?: RichLabExample;
   /** Saves the result; resolves to true, or to a message saying why it could not. */
-  onClose: () => void; onCommit: (graph: GraphDocument, target: AddTarget, title: string, summary: string) => Promise<true | string>;
+  onClose: () => void; onCommit: (graph: GraphDocument, target: AddTarget, title: string, summary: string, edits: Edit[]) => Promise<true | string>;
   /** Starts a session-only editable preview. This MUST NOT save anything. */
-  onPreview?: (graph: GraphDocument, title: string, summary: string) => void;
+  onPreview?: (graph: GraphDocument, title: string, summary: string, edits: Edit[]) => void;
   onLargeFunding?: () => void;
 }) {
   const [theme, chooseTheme] = useAtlasTheme();
@@ -146,11 +150,11 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
             &&result.report.tables.every(t=>t.used===t.rows&&t.unresolvedLinks===0&&t.skipped.length===0
               &&t.exactRepeats===0&&t.sharedIdentifier===0&&t.unnamedRows===0&&t.repeatedNames.length===0);
           if(cleanExample){
-            send({kind:"finish",id:++request.current,merges:[]},
+            send({kind:"finish",id:++request.current},
               "Opening the example map…",async final=>{
                 if(final.kind!=="graph")return;
                 const saved=await onCommit(final.graph,"new",proposedTitle,
-                  "Opened from the original Throw Lab source files. Source records and relationships are available under What Mossy knows.");
+                  "Opened from the original Throw Lab source files. Source records and relationships are available under What Mossy knows.",[]);
                 if(saved!==true){setPhase("review");setError(saved+" Your files are still open here.");}
               });
           }else setPhase("review");
@@ -266,22 +270,25 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
     });
   }
   function finish() {
-    const merges = (report?.sameName ?? []).filter(c => merge.has(c.a + "\u0000" + c.b)).map(c => [c.a, c.b] as [string, string]);
-    send({ kind: "finish", id: ++request.current, merges }, "Saving…", async m => {
+    const ticked = sameName.filter(c => merge.has(c.a + "\u0000" + c.b)).map(c => [c.a, c.b] as const);
+    send({ kind: "finish", id: ++request.current }, "Saving…", async m => {
       if (m.kind !== "graph") return;
+      // Combining is a change beside the imported records, so it can be undone.
+      const labels = new Map(ticked.length ? m.graph.nodes.map(n => [n.id, n.label]) : []);
+      const edits = mergePairs(ticked, id => labels.get(id) ?? id, editor, "Ticked as the same when the data was added");
       setBusy("Saving in this browser…");
       const t = report?.totals;
       const parts = t ? [t.newRecords ? count(t.newRecords, "new record") : "", t.filledIn ? t.filledIn.toLocaleString("en-GB") + " filled in" : "",
-        t.newLinks ? count(t.newLinks, "new recorded link") : "", merges.length ? count(merges.length, "pair") + " merged" : ""].filter(Boolean) : [];
+        t.newLinks ? count(t.newLinks, "new recorded link") : "", ticked.length ? count(ticked.length, "pair") + " combined" : ""].filter(Boolean) : [];
       const summary = (parts.length ? parts.join(", ") + ". " : "") + "Every record keeps a receipt for its source rows.";
       if (target==="new" && !starter && onPreview) {
         setBusy("");
         // The map is explored and edited first; no graph or change history is
         // persisted until the person explicitly chooses Keep this map.
-        onPreview(m.graph,title.trim()||"New map",summary.charAt(0).toUpperCase()+summary.slice(1));
+        onPreview(m.graph,title.trim()||"New map",summary.charAt(0).toUpperCase()+summary.slice(1),edits);
         return;
       }
-      const saved = await onCommit(m.graph, target, title.trim() || "New map", summary.charAt(0).toUpperCase() + summary.slice(1));
+      const saved = await onCommit(m.graph, target, title.trim() || "New map", summary.charAt(0).toUpperCase() + summary.slice(1), edits);
       setBusy("");
       if (saved !== true) setError(saved + " Your files are still open here.");
     });
@@ -289,6 +296,7 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
 
   const steps: [Phase, string][] = [["choose", "Files"], ["plan", "Adjust reading"], ["review", "See result"]];
   const stepIndex = steps.findIndex(s => s[0] === phase);
+  const sameName = useMemo(() => unansweredPairs(report?.sameName ?? [], target === "add" ? answers : NO_ANSWERS), [report, target, answers]);
   const places = report?.places;
   const approxCount = places ? (places.placed["postcode sector"] ?? 0) + (places.placed["postcode district"] ?? 0) : 0;
   const exactCount = places?.placed.postcode ?? 0;
@@ -528,7 +536,7 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
           {report.totals.newRecords>0&&<div><strong>{report.totals.newRecords.toLocaleString("en-GB")}</strong><span>records found</span></div>}
           {report.totals.newLinks>0&&<div><strong>{report.totals.newLinks.toLocaleString("en-GB")}</strong><span>recorded connections</span></div>}
           {report.totals.filledIn>0&&<div><strong>{report.totals.filledIn.toLocaleString("en-GB")}</strong><span>existing records updated</span></div>}
-          {report.sameName.length>0&&<div><strong>{report.sameName.length.toLocaleString("en-GB")}</strong><span>possible duplicates</span></div>}
+          {sameName.length>0&&<div><strong>{sameName.length.toLocaleString("en-GB")}</strong><span>possible duplicates</span></div>}
         </div>
         {addedByType.length > 0 && <ul className="ml-add-types">{addedByType.map(([type, n]) =>
           <li key={type}><TypeMark type={type}/>{n.toLocaleString("en-GB")} {(n === 1 ? TYPE_LABEL[type] : TYPE_PLURAL[type]).toLowerCase()}</li>)}</ul>}
@@ -550,8 +558,8 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
           Some recorded relationships could not be matched to a record. They will not appear as lines.
           Check “How Mossy understood your files” before you open the map.
         </p>}
-        {report.sameName.length>0&&<p className="ml-add-warn" role="note">
-          {report.sameName.length===1?"1 pair shares":report.sameName.length.toLocaleString("en-GB")+" pairs share"} a name but have no matching identifier.
+        {sameName.length>0&&<p className="ml-add-warn" role="note">
+          {sameName.length===1?"1 pair shares":sameName.length.toLocaleString("en-GB")+" pairs share"} a name but have no matching identifier.
           They will remain separate unless you choose to combine them below.
         </p>}
         <div className="ml-add-actions ml-add-actions--preview">
@@ -606,20 +614,20 @@ export function AddData({ base, baseTitle, canAddToBase, startWith = "new", inte
         </div>
 
         </details>
-        {report.sameName.length > 0 && <section className="ml-add-panel ml-add-same">
+        {sameName.length > 0 && <section className="ml-add-panel ml-add-same">
           <h2 className="ml-section-title"><span className="ml-key-pencil"/>Same name, no shared identifier</h2>
           <p className="ml-small">These may be the same organisation recorded twice, or two different ones. Tick only the pairs you know are the same;
-            the rest stay separate.</p>
-          <ul>{report.sameName.slice(0, 60).map(c => {
+            the rest stay separate, and you can undo it in the map.</p>
+          <ul>{sameName.slice(0, 60).map(c => {
             const key = c.a + "\u0000" + c.b;
             return <li key={key}><label>
               <input type="checkbox" checked={merge.has(key)} onChange={e => setMerge(s => { const n = new Set(s); if (e.target.checked) n.add(key); else n.delete(key); return n; })}/>
-              <span><strong>{c.label}</strong>
+              <span><strong>{c.aLabel === c.label ? c.label : c.aLabel + " and " + c.label}</strong>
                 <small><TypeMark type={(c.aType || "other") as NodeType}/>{c.aSource}{c.aIds.length ? " · " + c.aIds.map(describeIdentifier).join(", ") : " · no identifier"}</small>
                 <small><TypeMark type={(c.bType || "other") as NodeType}/>{c.bSource}{c.bIds.length ? " · " + c.bIds.map(describeIdentifier).join(", ") : " · no identifier"}</small></span>
-              <em>{merge.has(key) ? "Will be merged" : "Kept separate"}</em></label></li>;
+              <em>{merge.has(key) ? "Will be combined" : "Kept separate"}</em></label></li>;
           })}</ul>
-          {report.sameName.length > 60 && <p className="ml-small">{report.sameName.length - 60} more pairs are kept separate; review them in the map later.</p>}
+          {sameName.length > 60 && <p className="ml-small">{sameName.length - 60} more pairs are kept separate; review them in the map later.</p>}
         </section>}
 
         <details className="ml-add-interpretation ml-add-interpretation--places">

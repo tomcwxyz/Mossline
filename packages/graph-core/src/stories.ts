@@ -130,6 +130,25 @@ export function newStep(view: StoryView, title = ""): StoryStep {
 }
 export const parseStory = (value: unknown): Story => storySchema.parse(value);
 
+/**
+ * A story as it reads now that some records have been combined: whatever
+ * pointed at a record points at the one it became. Only for showing. The
+ * story itself keeps what its author chose, so undoing puts it back.
+ */
+export function followMerged(story: Story, merged: ReadonlyMap<string, string>): Story {
+  if (!story.steps.some(s => stepRecords(s).some(id => merged.has(id)))) return story;
+  const now = (id: string) => merged.get(id) ?? id;
+  return { ...story, steps: story.steps.map(step => ({ ...step,
+    view: { ...step.view, ...(step.view.record ? { record: now(step.view.record) } : {}), ...(step.view.funder ? { funder: now(step.view.funder) } : {}) },
+    media: step.media.map(m => m.record ? { ...m, record: now(m.record) } : m),
+    marks: step.marks.flatMap((m): StoryMark[] => {
+      if (m.kind === "ring") return [{ ...m, targets: [...new Set(m.targets.map(now))] }];
+      const targets = m.targets.map(now);
+      // An arrow between two records that are now one has nowhere to go.
+      return m.kind === "arrow" && targets[0] === targets[1] ? [] : [{ ...m, targets }];
+    }) })) };
+}
+
 /** Records a step points at: its selected record, quoted records and marked records. */
 export function stepRecords(step: StoryStep): string[] {
   const ids = new Set<string>();

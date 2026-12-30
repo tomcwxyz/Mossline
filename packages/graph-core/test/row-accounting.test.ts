@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applySources, mergeRecords, readDelimited, recogniseTable, type GraphDocument, type PlannedTable } from "../src/index.ts";
+import { applyEdits, applySources, emptyEdits, mergePairs, readDelimited, recordEdit, recogniseTable, type GraphDocument, type PlannedTable } from "../src/index.ts";
 import { fundingFlows } from "../src/field-atlas.ts";
 
 /* Every file here is invented. The promise under test: no source row disappears without being said. */
@@ -107,9 +107,10 @@ test("combining two records by hand keeps both rows' values as evidence", () => 
   const g = read({ "o.csv": "Organisation,Contact\nRiverside,Amara\nRiverside,Jo" });
   assert.equal(g.graph.nodes.length, 2);
   const [pair] = g.sameName;
-  const merged = mergeRecords(g.graph, pair.a, pair.b);
+  const merged = applyEdits(g.graph, mergePairs([[pair.a, pair.b]], id => id, "Sam").reduce(recordEdit, emptyEdits())).graph;
   assert.equal(merged.nodes.length, 1);
   assert.deepEqual(merged.nodes[0].receipts!.map(r => r.fields?.Contact).filter(Boolean), ["Jo"]);
+  assert.equal(g.graph.nodes.length, 2, "the imported records are untouched");
   assert.equal(merged.nodes[0].properties!.Contact, "Amara");
 });
 

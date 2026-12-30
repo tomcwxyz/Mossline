@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { zipSync, strToU8 } from "fflate";
 import {
-  applySources, mergeRecords, readDelimited, readJson, readXlsx, recogniseTable, suggestShape, detectDelimiter,
+  applyEdits, applySources, emptyEdits, mergePairs, recordEdit, readDelimited, readJson, readXlsx, recogniseTable, suggestShape, detectDelimiter,
   charityOrgId, companyOrgId, cleanOrgId, titleCaseName, extractPostcode, lookupPostcode, placeByPostcode,
   placedCoordinates, summarisePlaces, APPROXIMATE_KEY, type PlannedTable, type PostcodeCentroids, type SourceTable, type UseMode
 } from "../src/index.ts";
@@ -241,11 +241,11 @@ test("'fill in' keeps only rows about records already in the map", () => {
 test("a same-name pair is merged only when a person confirms it", () => {
   const res = applySources(plan(all()), null);
   const pair = res.sameName.find(c => c.b === "src:kumu-elements:elem-larder")!;
-  const merged = mergeRecords(res.graph, pair.a, pair.b);
+  const merged = applyEdits(res.graph, mergePairs([[pair.a, pair.b]], id => res.graph.nodes.find(n => n.id === id)!.label, "Sam").reduce(recordEdit, emptyEdits())).graph;
   assert.equal(merged.nodes.length, res.graph.nodes.length - 1);
   const larder = merged.nodes.find(n => n.id === pair.a)!;
   assert.ok(larder.tags.includes("food"));
-  assert.ok(String(larder.properties!["Merged by you"]).startsWith("Allendale Larder (same name, confirmed on "));
+  assert.deepEqual(larder.receipts!.at(-1)!.fields!.change, "combined records");
   assert.ok(merged.edges.some(e => e.source === pair.a && e.type === "member of"));
   assert.ok(!merged.edges.some(e => e.source === pair.b || e.target === pair.b));
 });

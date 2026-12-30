@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import {
-  applySources, mergeRecords, missingColumns, parseGraphDocument, placeByPostcode, readDelimited, readHead, readJson, readXlsx,
+  applySources, missingColumns, parseGraphDocument, placeByPostcode, readDelimited, readHead, readJson, readXlsx,
   recogniseTable, rowMatcher, streamDelimited, summarisePlaces, wantedKeys, withHeadingRow,
   readText, TextReader, type TextEncoding,
   type GraphDocument, type PlacesSummary, type PlannedTable, type PostcodeCentroids, type Shape, type SourceResult,
@@ -22,7 +22,7 @@ export type TableInfo = {
   encoding: TextEncoding | null; headingRow: number | null; above: string[]; openingRows: { n: number; text: string }[];
 };
 export type MapFile = { file: string; title: string; nodes: number; edges: number };
-export type SameNameRow = { a: string; b: string; label: string; aType: string; bType: string; aSource: string; bSource: string;
+export type SameNameRow = { a: string; b: string; label: string; aLabel: string; aType: string; bType: string; aSource: string; bSource: string;
   aIds: string[]; bIds: string[] };
 export type AddReport = Omit<SourceResult, "graph" | "sameName"> & {
   sameName: SameNameRow[]; places: PlacesSummary; counts: { nodes: number; edges: number };
@@ -33,7 +33,7 @@ export type AddCommand =
   | { kind: "headings"; id: number; table: string; row: number }
   | { kind: "apply"; id: number; plans: { table: string; shape: Shape; use: UseMode }[]; maps: string[]; base: GraphDocument | null; title: string }
   | { kind: "exact"; id: number }
-  | { kind: "finish"; id: number; merges: [string, string][] };
+  | { kind: "finish"; id: number };
 export type AddMessage =
   | { kind: "stage"; id: number; message: string }
   | { kind: "tables"; id: number; tables: TableInfo[]; maps: MapFile[]; problems: { file: string; message: string }[] }
@@ -193,7 +193,7 @@ async function apply(id: number, command: Extract<AddCommand, { kind: "apply" }>
   const byId = new Map(result.nodes.map(n => [n.id, n]));
   const sameName: SameNameRow[] = res.sameName.map(c => {
     const a = byId.get(c.a), b = byId.get(c.b);
-    return { ...c, aType: a?.type ?? "", bType: b?.type ?? "", aIds: a?.identifiers ?? [], bIds: b?.identifiers ?? [] };
+    return { ...c, aLabel: a?.label ?? c.label, aType: a?.type ?? "", bType: b?.type ?? "", aIds: a?.identifiers ?? [], bIds: b?.identifiers ?? [] };
   });
   const added = result.nodes.filter(n => !before.has(n.id)).slice(0, 400).map(n => ({ id: n.id, label: n.label, type: n.type }));
   post({ kind: "result", id, report: { tables: res.tables, joins: res.joins, totals: res.totals, sameName,
@@ -242,16 +242,7 @@ self.onmessage = (event: MessageEvent<AddCommand>) => {
       else if (job.kind === "exact") await exact(job.id);
       else {
         if (!result) throw Error("Nothing to add yet.");
-        let graph = result;
-        // Three rows with one name arrive as overlapping pairs: follow a record that has already been combined.
-        const now = new Map<string, string>();
-        const current = (id: string) => { while (now.has(id)) id = now.get(id)!; return id; };
-        for (const [a, b] of job.merges) {
-          const keep = current(a), drop = current(b);
-          if (keep === drop) continue;
-          graph = mergeRecords(graph, keep, drop); now.set(drop, keep);
-        }
-        post({ kind: "graph", id: job.id, graph });
+        post({ kind: "graph", id: job.id, graph: result });
       }
     } catch (error) {
       post({ kind: "failed", id: job.id, message: error instanceof Error ? error.message : "Something went wrong reading these files." });

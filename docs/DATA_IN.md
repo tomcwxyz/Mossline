@@ -67,6 +67,23 @@ spreadsheet all go through the same engine. There are no separate importers.
      reason), exact repeats, rows combined on an identifier, rows with a blank
      name, and names kept apart. `packages/graph-core/test/row-accounting.test.ts`
      holds these promises.
+   - **Look-alike names are a question, not a join** (`matching.ts`). In the map,
+     *Are these the same?* lists names that match apart from case, accents,
+     “Ltd”, word order, “Trust”, one letter, or initials. The approach borrows
+     from [Splink](https://github.com/moj-analytical-services/splink), which we
+     don't use directly: it is Python, and says it isn't designed for a single
+     name column. From it come three ideas: a word many names share is weak
+     evidence, a shared postcode, email, website or phone backs up a weaker
+     match, and every question gives its reasons. There is no percentage.
+     Different registered numbers, a recorded link between the two, or numbers
+     in the names that differ rule a question out. People are only asked about
+     when a contact detail agrees too. Answers are `merge-nodes` and
+     `keep-apart` changes (`edits.ts`), so they can be undone, are shared with a
+     shared map, and still apply when the same file is added again.
+     Pairs ticked on the import screen become the same `merge-nodes` changes,
+     and pairs already answered are not listed again. A story that points to a
+     combined record follows it (`followMerged` in `stories.ts`) without being
+     rewritten, so undoing puts the story back too.
 4. **Relationship-only input.** A standalone table containing `From`, `To` and relationship names can create a map even without a separate elements sheet. Each explicit endpoint name becomes a minimal, source-mentioned record of type `other` with its own receipt; it is **not** a verified person or organisation. If the batch also has real records, unmatched or ambiguous links are left unresolved for review rather than fabricating extra entities. Repeated names are linked within their source table only, not globally merged by name. Generic rows naming several things get neutral `listed together in source` links, never automatically `works with`, `delivers` or `funded by` claims.
 5. **Two ways to use a table.** *Add as records* brings every row in. *Fill in*
    uses only rows about records already in the map or added from another file

@@ -4,11 +4,14 @@ import {isRecorded,placedCoordinates,type AtlasLens,type GraphDocument} from "@m
 import {useMemo} from "react";
 import {mossyOverview} from "../lib/mossy-findings";
 
-export function MossyFindings({graph,onPick,onLens,onBrowse}:{
+export function MossyFindings({graph,onPick,onLens,onBrowse,toCheck,onTidy}:{
   graph:GraphDocument;
   onPick:(id:string)=>void;
   onLens:(lens:AtlasLens)=>void;
   onBrowse:()=>void;
+  /** Questions about look-alike names. Null: not looked for yet. Undefined: this person can't edit. */
+  toCheck?:number|null;
+  onTidy?:()=>void;
 }){
   const report=useMemo(()=>mossyOverview(graph),[graph]);
   // Lead with the strongest evidence for this particular dataset, not a fixed list.
@@ -60,6 +63,12 @@ export function MossyFindings({graph,onPick,onLens,onBrowse}:{
       <p>{lead.detail}</p>
       <button type="button" onClick={()=>explore(lead)}>{lead.label} →</button>
     </div>
+    {onTidy&&(toCheck===null||!!toCheck)&&<div className="ml-findings-tidy">
+      <h3>{toCheck===null?"Look for the same thing recorded twice":
+        toCheck===1?"One set of names may be the same thing":toCheck!.toLocaleString("en-GB")+" sets of names may be the same thing"}</h3>
+      <p>{toCheck===null?"This is a large map, so Mossy only looks when you ask.":"Mossy has kept them separate. Only you can say if they match."}</p>
+      <button type="button" onClick={onTidy}>{toCheck===null?"Look for look-alike names":"Check them"} →</button>
+    </div>}
     {remaining.length>0&&<>
       <h3 className="ml-section-title">Other things to explore</h3>
       <ul className="ml-findings-list">{remaining.map(item=><li key={item.id}>
