@@ -18,8 +18,9 @@ const accounted = (r: ReturnType<typeof read>) => {
 
 test("ledger rows sharing a date stay separate payments", () => {
   const r = read({ "ledger.csv": "Date,Supplier,Gross\n01/04/2024,Acorn,120\n02/05/2024,Acorn,300\n02/05/2024,Acorn Ltd,96" });
-  assert.deepEqual(r.graph.nodes.map(n => n.properties!.Gross).sort(), ["120", "300", "96"]);
-  assert.equal(new Set(r.graph.nodes.map(n => n.id)).size, 3);
+  const payments = r.graph.nodes.filter(n => n.properties?.Gross);
+  assert.deepEqual(payments.map(n => n.properties!.Gross).sort(), ["120", "300", "96"]);
+  assert.equal(new Set(payments.map(n => n.id)).size, 3);
   accounted(r);
 });
 

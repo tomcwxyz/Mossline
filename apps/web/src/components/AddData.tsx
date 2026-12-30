@@ -472,6 +472,8 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
                   <label className="ml-add-field"><span>Name column</span>
                     <select value={plan.labelColumn || (shape.records[0].label.match(/^\{([^}|]+)\}$/)?.[1] ?? "")}
                       onChange={e => update(t.name, { labelColumn: e.target.value })}>
+                      {!/^\{[^}|]+\}$/.test(shape.records[0].label) && !plan.labelColumn &&
+                        <option value="">{shape.records[0].label.replace(/[{}]/g, "").replace(" · ", " and ").split("|")[0]}</option>}
                       {t.headings.map(h => <option key={h} value={h}>{h}</option>)}</select></label>
                   {!/\{/.test(shape.records[0].type) && <label className="ml-add-field"><span>Each row is</span>
                     <select value={plan.type || shape.records[0].type} onChange={e => update(t.name, { type: e.target.value as NodeType })}>

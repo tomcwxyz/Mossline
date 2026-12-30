@@ -15,7 +15,8 @@ const normalise = (value:string) => value.toLowerCase().replace(/[^a-z0-9]/g,"")
 /** A guessed reading needs an intelligible name column, not just an arbitrary first field. */
 function recognisableSuggestion(table:TableInfo):boolean {
   const reading=table.matches[0];
-  if(reading.builtIn)return true;
+  // Spending is only suggested when suppliers, dates and amounts were all found.
+  if(reading.builtIn||reading.shape.name==="Spending")return true;
   if(reading.shape.records.some(record=>{
     const label=record.label.trim();
     const field=label.startsWith("{")&&label.endsWith("}")?label.slice(1,-1).split("|")[0]:"";

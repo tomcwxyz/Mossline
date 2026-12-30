@@ -54,7 +54,11 @@ test("rows that leave out their record's name go on describing it, with a receip
 });
 test("rows under one date stay separate records", () => {
   const t = fillFromAbove(read("Date,Supplier,Paid\n01/04/2024,Acorn Print,10\n,Fresh Foods,20\n"), ["Date"]);
-  assert.equal(load(t).graph.nodes.length, 2);
+  assert.equal(load(t).graph.nodes.filter(n => n.properties?.Paid).length, 2);
+  const visits = fillFromAbove(read("Date,Who came,Tea\n01/04/2024,Amara,yes\n,Jo,no\n"), ["Date"]);
+  assert.equal(load(visits).graph.nodes.length, 2);
+  const same = fillFromAbove(read("Supplier,Date,Paid\nAcorn Print,01/04/2024,10\n,01/04/2024,20\n"), ["Supplier"]);
+  assert.equal(load(same).graph.nodes.filter(n => n.properties?.Paid).length, 2, "two payments to one supplier on one day");
 });
 test("choosing another heading row starts again from the file as written", () => {
   const t = read("Report,,\n" + groups);

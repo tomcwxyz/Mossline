@@ -57,6 +57,8 @@ interface Entry {
   node: GraphNode; words: string[]; core: string[]; extra: string[]; coreKey: string; joined: string; details: Map<string, string>;
 }
 function entryFor(node: GraphNode): Entry | null {
+  // A payment is named "Acorn Print · 01/04/2024": it is the supplier that may be the same, not the payment.
+  if (/ · ([^·]*\d[^·]*|undated)$/.test(node.label)) return null;
   const all = nameWords(node.label);
   const words = all.filter(w => !FREE.has(w));
   // A date, a number or a couple of letters is not a name.

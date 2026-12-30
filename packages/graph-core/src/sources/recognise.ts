@@ -2,7 +2,7 @@ import { suggestFundingMapping } from "../funding";
 import { BUILT_IN_SHAPES } from "./builtin";
 import { yearOf } from "../series";
 import { headingIndex, isNotTicked, isPlainTick, isTick, normaliseHeading, parseShape, splitNames, templateResolves, type RecordTemplate, type Shape } from "./shape";
-import { isFigure, notARecord, type SourceTable } from "./tables";
+import { isDate, isFigure, notARecord, type SourceTable } from "./tables";
 
 /**
  * Recognising a table: score each known shape by the headings it needs, and
@@ -83,6 +83,27 @@ function yearColumns(table: SourceTable): string[] {
   return years.length >= 2 ? years : [];
 }
 
+const SUPPLIER = ["supplier", "suppliername", "nameofsupplier", "payee", "payeename", "vendor", "vendorname", "paidto", "merchant", "merchantname"];
+/**
+ * A list of spending: a supplier, an amount and a date on every row. Not one
+ * whose rows have names of their own, such as a register of contracts.
+ */
+function spending(table: SourceTable) {
+  const h = table.headings, supplier = pick(h, SUPPLIER);
+  if (!supplier || h.some(x => x !== supplier && /^(label|name|event ?name|session)$|\b(title|contract)\b/i.test(x.trim()))) return null;
+  const rows = table.rows.slice(0, 500).filter(row => !notARecord(row, h.length));
+  const mostly = (x: string, is: (v: string) => boolean) => {
+    const cells = rows.map(r => (r[h.indexOf(x)] ?? "").trim()).filter(Boolean);
+    return cells.length > 0 && cells.filter(is).length * 2 > cells.length;
+  };
+  const amount = h.find(x => /\b(amount|net|gross|total|value|paid|cost|price|spend|payment|debit)\b|£/i.test(x) && mostly(x, isFigure));
+  const dated = (v: string) => isDate(v) || /^(\d{1,2}(st|nd|rd|th)?[\s-])?[a-z]{3,9}[\s-](19|20)?\d\d$/i.test(v);
+  const dates = h.filter(x => x !== supplier && !/[{}|]/.test(x) && mostly(x, dated));
+  // When it was paid says more than when it was invoiced or due.
+  const date = dates.find(x => /\b(paid|payment)\b/i.test(x)) ?? dates.find(x => /^date$/i.test(x.trim())) ?? dates[0];
+  return amount && date ? { supplier, date } : null;
+}
+
 /** What separates several tags in one cell. A comma counts only if a piece also turns up in another cell. */
 function tagSeparator(table: SourceTable, heading: string): string {
   const i = table.headings.indexOf(heading);
@@ -153,12 +174,30 @@ export function suggestShape(table: SourceTable): Shape | null {
       links: [{ from: "about", to: "measure", type: "has yearly figures for", direction: "directed", fields: "row" }] });
   }
 
+  // Spending: each row is a payment of its own, joined to one record for its supplier.
+  const paid = spending(table);
+  if (paid) {
+    const taken = pick(h, ["description", "summary", "purpose", "details", "narrative", "notes"]);
+    const kinds = pick(h, ["category", "expensetype", "expensearea", "expenditurecategory", "type"]);
+    const also = ([["organisation", ["organisation", "organisationname", "organization", "bodyname", "body"]], ["project", ["project", "projectname", "programme"]],
+      ["funder", ["funder", "fundername"]]] as const).map(([t, words]) => ({ t, col: pick(h, [...words]) })).filter(x => x.col);
+    return parseShape({ ...base, name: "Spending", each: "Each row is one payment, named by its “" + short(paid.supplier, 40) + "” and “" + short(paid.date, 40) + "”.",
+      records: [{ key: "row", type: "other", label: brace(paid.supplier) + " · {" + paid.date + "|\"undated\"}", fields: "row", description: brace(taken) || undefined,
+        tags: kinds ? [{ value: brace(kinds), split: "|" }] : [] },
+        { key: "supplier", type: "organisation", label: brace(paid.supplier) },
+        ...also.map(a => ({ key: a.t, type: a.t, label: brace(a.col) }))],
+      // The link is called what the file calls it: a row may be an invoice, an order or a payment.
+      links: [{ from: "row", to: "supplier", type: short(paid.supplier.replace(/\s+name$/i, "").toLowerCase(), 80), direction: "directed", fields: [paid.supplier],
+          properties: { Date: brace(paid.date) } },
+        ...also.map(a => ({ from: "row", to: a.t, type: "listed together in source", fields: [a.col] }))] });
+  }
+
   // Repeated event/activity rows are records in their own right. Choosing
   // Organisation as the main label otherwise collapses several events into
   // one organisation and silently loses their dates and observations.
   const label = pick(h, ["label", "name", "event", "eventname", "session", "sessionname",
     "activity", "activityname", "organisation", "organisationname", "organization",
-    "organizationname", "title", "entity", "project", "projectname", "charityname", "companyname"])
+    "organizationname", "title", "entity", "project", "projectname", "charityname", "companyname", "contracttitle", "contractname", "contract", ...SUPPLIER])
     // A survey asks "Which organisation are you from?" after its timestamp.
     || h.find(x => /\borgani[sz]ation\b|\bname\b/i.test(x) && !ABOUT_ONLY.test(x) && !/[{}|]/.test(x) && !CONNECTS.some(c => c.re.test(x))) || h[0];
   const typeCol = pick(h, ["type", "elementtype", "entitytype", "category", "kind"]);
@@ -170,7 +209,7 @@ export function suggestShape(table: SourceTable): Shape | null {
   const region = pick(h, ["region", "area", "geographicreach", "localauthority", "county"]);
   const description = pick(h, ["description", "summary", "about", "activities", "notes"]);
   const tags = pick(h, ["tags", "themes", "topics", "theme", "topic", "keywords", "areasofwork", "areaofwork", "focusareas", "sectors", "sector"]);
-  const looksLikeOrg = /organi[sz]ation|charity|company|org/i.test(label);
+  const looksLikeOrg = /organi[sz]ation|charity|company|org|supplier|vendor/i.test(label);
   const record: RecordTemplate = {
     key: "row", label: brace(label),
     type: typeCol ? brace(typeCol) : looksLikeOrg ? "organisation" : "other", typeFallback: looksLikeOrg ? "organisation" : "other",

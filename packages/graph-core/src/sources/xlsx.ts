@@ -3,12 +3,34 @@ import { tableFromGrid, type SourceTable } from "./tables";
 
 /**
  * A small, read-only Excel (.xlsx) reader: each sheet becomes a table, its
- * headings found by the same rule as any other table. Values are read as displayed text; no
- * formulas are evaluated and no styles are kept.
+ * headings found by the same rule as any other table. Dates are read as 2024-04-01, everything
+ * else as the value stored; no formulas are evaluated.
  */
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
   .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
 const attr = (tag: string, name: string) => tag.match(new RegExp("\\b" + name + '="([^"]*)"'))?.[1];
+
+const DAY = 86_400_000;
+/** Which cell styles show a number as a date: Excel keeps dates as days counted from 1900 (or 1904). */
+function dateStyles(xml: string): boolean[] {
+  const custom = new Map<number, string>();
+  for (const m of xml.matchAll(/<numFmt\b[^>]*>/g)) custom.set(Number(attr(m[0], "numFmtId")), decode(attr(m[0], "formatCode") ?? ""));
+  const cells = xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? "";
+  return [...cells.matchAll(/<xf\b[^>]*>/g)].map(m => {
+    const id = Number(attr(m[0], "numFmtId") ?? 0);
+    if ((id >= 14 && id <= 17) || id === 22) return true;
+    // Quoted words, colours and escaped letters in a format are not date codes.
+    const code = (custom.get(id) ?? "").replace(/"[^"]*"|\[[^\]]*\]|\\.|_./g, "");
+    return /[dy]|mmm/i.test(code) && !/[#0]/.test(code.replace(/\.0+/g, ""));
+  });
+}
+function asDate(raw: string, from1904: boolean): string {
+  const n = Number(raw);
+  // Before March 1900 Excel's own count is a day out; such a "date" is nearly always a number.
+  if (!raw || !Number.isFinite(n) || n < (from1904 ? 0 : 61) || n > 2_958_465) return raw;
+  const d = new Date(Math.round(((from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)) + n * DAY) / 1000) * 1000).toISOString();
+  return n % 1 ? d.slice(0, 16).replace("T", " ") : d.slice(0, 10);
+}
 
 function column(ref: string): number {
   const letters = ref.replace(/\d+/g, "");
@@ -18,10 +40,11 @@ function column(ref: string): number {
 }
 
 export function readXlsx(file: string, bytes: Uint8Array): SourceTable[] {
-  const zip = unzipSync(bytes, { filter: f => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(f.name) });
+  const zip = unzipSync(bytes, { filter: f => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[^/]+\.xml)$/.test(f.name) });
   const text = (path: string) => zip[path] ? strFromU8(zip[path]) : "";
   const workbook = text("xl/workbook.xml");
   if (!workbook) throw new Error(file + ": not an Excel workbook");
+  const dates = dateStyles(text("xl/styles.xml")), from1904 = /<workbookPr\b[^>]*\bdate1904="(1|true)"/.test(workbook);
   const rels = new Map<string, string>();
   for (const m of text("xl/_rels/workbook.xml.rels").matchAll(/<Relationship\b[^>]*>/g)) {
     const id = attr(m[0], "Id"), target = attr(m[0], "Target");
@@ -46,7 +69,7 @@ export function readXlsx(file: string, bytes: Uint8Array): SourceTable[] {
         if (type === "inlineStr") v = decode([...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(t => t[1]).join(""));
         else {
           const raw = body.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? "";
-          v = type === "s" ? shared[Number(raw)] ?? "" : decode(raw);
+          v = type === "s" ? shared[Number(raw)] ?? "" : (!type || type === "n") && dates[Number(attr(c[1], "s") ?? 0)] ? asDate(raw, from1904) : decode(raw);
         }
         cells[idx] = v;
       }

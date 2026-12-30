@@ -1,0 +1,65 @@
+TABLE spending-from-excel.xlsx · Q1
+Headings, row 3: Organisation Name | Payment date | Supplier Name | Expense type | Transaction number | Amount (£) | Description
+Read as: Spending. Each row is one payment, named by its “Supplier Name” and “Payment date”.
+Rows: 6, used 5
+Left out: A total, not a record, 1
+Kept apart: Acorn Print · 2024-04-03, 2
+
+RECORDS
+Acorn Print · 2024-04-03 (other) #Printing, from row 4
+    Organisation Name: Northmoor Community Hub
+    Payment date: 2024-04-03
+    Supplier Name: Acorn Print
+    Expense type: Printing
+    Transaction number: 70011
+    Amount (£): 412.5
+    Description: Spring leaflets
+Acorn Print (organisation), from row 4
+Northmoor Community Hub (organisation), from row 4
+Acorn Print · 2024-04-03 (other) #Printing, from row 5
+    Organisation Name: Northmoor Community Hub
+    Payment date: 2024-04-03
+    Supplier Name: Acorn Print
+    Expense type: Printing
+    Transaction number: 70011
+    Amount (£): 96
+    Description: Posters
+Fresh Foods Ltd · 2024-05-14 (other) #Catering, from row 6
+    Organisation Name: Northmoor Community Hub
+    Payment date: 2024-05-14
+    Supplier Name: Fresh Foods Ltd
+    Expense type: Catering
+    Transaction number: 70019
+    Amount (£): 1340
+Fresh Foods Ltd (organisation), from row 6
+Fresh foods · 2024-06-02 (other) #Catering, from row 7
+    Organisation Name: Northmoor Community Hub
+    Payment date: 2024-06-02
+    Supplier Name: Fresh foods
+    Expense type: Catering
+    Transaction number: 70023
+    Amount (£): -120
+    Description: Refund
+Fresh foods (organisation), from row 7
+Mill Shed · undated (other) #Room hire, from row 8
+    Organisation Name: Northmoor Community Hub
+    Supplier Name: Mill Shed
+    Expense type: Room hire
+    Transaction number: 70024
+    Amount (£): 300
+Mill Shed (organisation), from row 8
+
+LINKS
+Acorn Print · 2024-04-03 > supplier > Acorn Print
+Acorn Print · 2024-04-03 > listed together in source > Northmoor Community Hub
+Acorn Print · 2024-04-03 > supplier > Acorn Print
+Acorn Print · 2024-04-03 > listed together in source > Northmoor Community Hub
+Fresh Foods Ltd · 2024-05-14 > supplier > Fresh Foods Ltd
+Fresh Foods Ltd · 2024-05-14 > listed together in source > Northmoor Community Hub
+Fresh foods · 2024-06-02 > supplier > Fresh foods
+Fresh foods · 2024-06-02 > listed together in source > Northmoor Community Hub
+Mill Shed · undated > supplier > Mill Shed
+Mill Shed · undated > listed together in source > Northmoor Community Hub
+
+ARE THESE THE SAME?
+Fresh Foods Ltd / Fresh foods
