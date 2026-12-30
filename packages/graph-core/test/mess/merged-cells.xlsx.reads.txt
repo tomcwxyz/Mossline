@@ -1,0 +1,45 @@
+TABLE merged-cells.xlsx · Programme
+Headings, row 3: Venue | Session | Leader | Places
+Read as: List of records. Each row is one record named in “Session”.
+Same as the row above: Venue, 3
+Rows: 6, used 6
+
+TABLE merged-cells.xlsx · Notes
+Headings, row 1: Ask Priya about chairs
+Read as: List of records. Each row is one record named in “Ask Priya about chairs”.
+Rows: 0, used 0
+
+RECORDS
+Bread making (other), from row 4
+    Venue: Mill Shed
+    Session: Bread making
+    Leader: Amara Okafor
+    Places: 12
+Knife skills (other), from row 5 (Venue from above)
+    Venue: Mill Shed
+    Session: Knife skills
+    Leader: Jo Pell
+    Places: 8
+Soup night (other), from row 6 (Venue from above)
+    Venue: Mill Shed
+    Session: Soup night
+    Places: 30
+Choir (other), from row 7
+    Venue: Tide House
+    Session: Choir
+    Leader: Sam Idris
+    Places: 35
+Songwriting (other), from row 8 (Venue from above)
+    Venue: Tide House
+    Session: Songwriting
+    Leader: Sam Idris
+    Places: 10
+Bike fixing (other), from row 9
+    Venue: Canal Yard
+    Session: Bike fixing
+    Leader: Lee Marsh
+    Places: 14
+
+LINKS
+
+ARE THESE THE SAME?

@@ -1,0 +1,36 @@
+TABLE attendance-grid.csv
+Headings, row 1: Name | Launch Jan | Workshop Feb | Workshop Mar | Showcase Apr
+Read as: List of records. Each row is one record named in “Name”. It is connected to each of the 4 columns it ticks.
+Rows: 3, used 3
+
+RECORDS
+Amara Okafor (other), from row 2
+    Name: Amara Okafor
+    Launch Jan: x
+    Workshop Feb: x
+    Showcase Apr: x
+Launch Jan (other), from row 2
+Workshop Feb (other), from row 2
+Showcase Apr (other), from row 2
+Jo Pell (other), from row 3
+    Name: Jo Pell
+    Workshop Feb: x
+    Workshop Mar: x
+Workshop Mar (other), from row 3
+Sam Idris (other), from row 4
+    Name: Sam Idris
+    Launch Jan: x
+    Workshop Mar: x
+    Showcase Apr: x
+
+LINKS
+Amara Okafor > attended > Launch Jan
+Amara Okafor > attended > Workshop Feb
+Amara Okafor > attended > Showcase Apr
+Jo Pell > attended > Workshop Feb
+Jo Pell > attended > Workshop Mar
+Sam Idris > attended > Launch Jan
+Sam Idris > attended > Workshop Mar
+Sam Idris > attended > Showcase Apr
+
+ARE THESE THE SAME?

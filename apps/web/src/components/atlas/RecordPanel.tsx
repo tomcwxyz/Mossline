@@ -54,6 +54,7 @@ function Sources({ node }: { node: GraphNode }) {
         {r.shape && <small>{r.shape}</small>}</summary>
         <dl>{Object.entries(r.fields).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></details>
         : <><span className="ml-receipt">{receiptText(r)}</span>{r.shape && <small>{r.shape}</small>}</>}
+      {!!r.carried?.length && <p className="ml-small">Left out in this row, so read as the same as the row above: {r.carried.map(c => "“" + c + "”").join(", ")}</p>}
     </li>)}</ul>
     {receipts.length === 0 && <p className="ml-small">No source row reference supplied.</p>}
     {node.sourceUrl && <a className="ml-source-link" href={node.sourceUrl} target="_blank" rel="noreferrer">Open source ↗</a>}

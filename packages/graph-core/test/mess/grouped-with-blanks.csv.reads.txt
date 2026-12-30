@@ -1,0 +1,53 @@
+TABLE grouped-with-blanks.csv
+Headings, row 3: Team | Project | Lead | Day | Where
+Read as: List of records. Each row is one record named in “Project”.
+Same as the row above: Team, 4
+Rows: 8, used 7
+Left out: A total, not a record, 1
+
+RECORDS
+Saturday Kitchen (other), from row 4
+    Team: Food
+    Project: Saturday Kitchen
+    Lead: Amara Okafor
+    Day: Saturday
+    Where: Mill Shed
+Community Fridge (other), from row 5 (Team from above)
+    Team: Food
+    Project: Community Fridge
+    Lead: Jo Pell
+    Day: Daily
+    Where: Tide House
+Cook Together (other), from row 6 (Team from above)
+    Team: Food
+    Project: Cook Together
+    Lead: Amara Okafor
+    Day: Tuesday
+    Where: Mill Shed
+Pocket Parks (other), from row 7
+    Team: Outdoors
+    Project: Pocket Parks
+    Lead: Sam Idris
+    Day: Sunday
+Bike Library (other), from row 8 (Team from above)
+    Team: Outdoors
+    Project: Bike Library
+    Lead: Priya Nand
+    Day: Friday
+    Where: Canal Yard
+Street Football (other), from row 9
+    Team: Young people
+    Project: Street Football
+    Lead: Lee Marsh
+    Day: Thursday
+    Where: Canal Yard
+Homework Club (other), from row 10 (Team from above)
+    Team: Young people
+    Project: Homework Club
+    Lead: Priya Nand
+    Day: Monday
+    Where: Tide House
+
+LINKS
+
+ARE THESE THE SAME?

@@ -1,0 +1,35 @@
+TABLE title-and-total.csv
+Headings, row 4: Organisation | Project | Amount awarded | Date | Ward
+Read as: Rows naming several records. Each row names Organisation, Project.
+Rows: 4, used 3
+Left out: A total, not a record, 1
+
+RECORDS
+Riverside Food Hub (organisation), from row 5
+    Organisation: Riverside Food Hub
+    Project: Saturday Kitchen
+    Amount awarded: £12,500
+    Date: 12/03/2024
+    Ward: Dalston
+Saturday Kitchen (project), from row 5
+Eastway Youth Project (organisation), from row 6
+    Organisation: Eastway Youth Project
+    Project: Street Football
+    Amount awarded: £8,000
+    Date: 03/04/2024
+    Ward: Hackney Wick
+Street Football (project), from row 6
+Green Lanes Trust (organisation), from row 7
+    Organisation: Green Lanes Trust
+    Project: Pocket Parks
+    Amount awarded: £4.5k
+    Date: May 2024
+    Ward: Harringay
+Pocket Parks (project), from row 7
+
+LINKS
+Riverside Food Hub > listed together in source > Saturday Kitchen
+Eastway Youth Project > listed together in source > Street Football
+Green Lanes Trust > listed together in source > Pocket Parks
+
+ARE THESE THE SAME?

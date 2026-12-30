@@ -1,0 +1,23 @@
+TABLE nested.json · groups
+Headings, row none: name | where.town | where.postcode | themes | lead
+Read as: List of records. Each row is one record named in “name”.
+Rows: 3, used 3
+Kept apart: Tide House, 2
+
+RECORDS
+Mill Shed (other) #Food #Repair, from row 1
+    name: Mill Shed
+    where.town: Northmoor
+    where.postcode: ZZ1 1AA
+    themes: Food | Repair
+Tide House (other) #Music, from row 2
+    name: Tide House
+    where.town: Eastfold
+    themes: Music
+tide house (other), from row 3
+    name: tide house
+
+LINKS
+
+ARE THESE THE SAME?
+Tide House / tide house

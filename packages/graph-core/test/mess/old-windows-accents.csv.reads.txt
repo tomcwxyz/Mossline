@@ -1,0 +1,18 @@
+TABLE old-windows-accents.csv
+Headings, row 1: Organisation | Stadt | Mitglieder
+Read as: List of records. Each row is one record named in “Organisation”.
+Rows: 2, used 2
+
+RECORDS
+Café Zukunft (organisation), from row 2
+    Organisation: Café Zukunft
+    Stadt: Köln
+    Mitglieder: 12
+Müllerhaus (organisation), from row 3
+    Organisation: Müllerhaus
+    Stadt: Düsseldorf
+    Mitglieder: 30
+
+LINKS
+
+ARE THESE THE SAME?

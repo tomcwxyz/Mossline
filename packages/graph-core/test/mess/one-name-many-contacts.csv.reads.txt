@@ -1,0 +1,27 @@
+TABLE one-name-many-contacts.csv
+Headings, row 1: Organisation | Contact | Role | Email
+Read as: List of records. Each row is one record named in “Organisation”.
+Same as the row above: Organisation, 3
+Rows: 6, used 6
+Added to the record above: 3
+
+RECORDS
+Mill Shed (organisation), from row 2, row 3 (Organisation from above)
+    Organisation: Mill Shed
+    Contact: Amara Okafor; Jo Pell
+    Role: Director; Bookings
+    Email: amara@example.org; jo@example.org
+Tide House (organisation), from row 4, row 5 (Organisation from above), row 6 (Organisation from above)
+    Organisation: Tide House
+    Contact: Sam Idris; Lee Marsh; Priya Nand
+    Role: Manager; Volunteers; Trustee
+    Email: sam@example.org; lee@example.org
+Canal Yard (organisation), from row 7
+    Organisation: Canal Yard
+    Contact: Kit Osei
+    Role: Coordinator
+    Email: kit@example.org
+
+LINKS
+
+ARE THESE THE SAME?

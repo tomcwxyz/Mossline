@@ -194,3 +194,47 @@ test("free-form pasted prose is not misrepresented as a verified network",async(
   await expect(page.locator(".ml-add-error")).toContainText("Paste a table with a heading row");
   await expect(page.getByRole("heading",{name:"Bring in your data"})).toBeVisible();
 });
+
+test("blank cells that mean the same as above are read that way, said so, and can be turned off",async({page},info)=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"who-runs-what.csv",mimeType:"text/csv",
+    buffer:Buffer.from("Team,Project,Lead\nFood,Kitchen,Amara\n,Fridge,Jo\n,Cooking,Sam\nOutdoors,Parks,Lee\n,Bikes,Priya\n")});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  const told=page.getByRole("note").filter({hasText:"the same as the row above"});
+  await expect(told).toContainText("“Team” in 3 rows");
+  expect((await axe(page)).violations).toEqual([]);
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  const team=page.getByRole("checkbox",{name:/Blank cells in “Team” mean the same/});
+  await expect(team).toBeChecked();
+  expect((await axe(page)).violations).toEqual([]);
+  await team.focus();await page.keyboard.press("Space");
+  await expect(team).not.toBeChecked();
+  await page.getByRole("button",{name:/Check what this adds/}).click();
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  await expect(told).toHaveCount(0);
+  await expect(page.getByRole("note").filter({hasText:"Mossy left them blank"})).toContainText("“Team”");
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  await team.check();
+  await expect(team).toBeEnabled();
+  await page.getByRole("button",{name:/Check what this adds/}).click();
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  if(info.project.name.includes("mobile"))return;
+  await page.locator(".ml-search input").fill("Fridge");
+  await page.locator(".ml-data-toggle").click();
+  await page.locator(".ml-data-table tbody .ml-data-locate").first().click();
+  await expect(page.locator(".ml-inspector .ml-receipt-list")).toContainText("Left out in this row, so read as the same as the row above: “Team”");
+});
+
+test("blanks that could mean either thing stay blank, and the review says so",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"groups.csv",mimeType:"text/csv",
+    buffer:Buffer.from("Organisation,Town,Contact\nMill Shed,Leeds,Amara\n,Leeds,Jo\nTide House,Hull,Sam\nCanal Yard,Hull,Lee\nFern Studio,York,Priya\n")});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  await expect(page.getByRole("note").filter({hasText:"Some cells in “Organisation” are blank"})).toBeVisible();
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  await expect(page.locator(".ml-add-understanding-row")).toContainText("Some cells in “Organisation” are blank");
+  await expect(page.getByRole("checkbox",{name:/Blank cells in “Organisation” mean the same/})).not.toBeChecked();
+});

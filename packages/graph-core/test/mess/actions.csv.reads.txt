@@ -1,0 +1,29 @@
+TABLE actions.csv
+Headings, row 1: Task | Owner | Status | Due | Depends on
+Read as: List of records. Each row is one record named in “Task”. It is connected to the names in “Depends on”.
+Rows: 3, used 3
+
+RECORDS
+Book hall (other), from row 2, row 3
+    Task: Book hall
+    Owner: Amara
+    Status: Done
+    Due: 01/02/2025
+Print flyers (other), from row 3, row 4
+    Task: Print flyers
+    Owner: Jo
+    Status: In progress
+    Due: 10/02/2025
+    Depends on: Book hall
+Invite schools (other), from row 4
+    Task: Invite schools
+    Owner: Sam
+    Status: Not started
+    Due: 14/02/2025
+    Depends on: Print flyers
+
+LINKS
+Print flyers > depends on > Book hall
+Invite schools > depends on > Print flyers
+
+ARE THESE THE SAME?

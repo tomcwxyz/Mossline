@@ -241,6 +241,17 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
       setReport(null);
     });
   }
+  function readBlanks(name: string, columns: string[]) {
+    // The box changes at once; the table follows when it has been read again.
+    setTables(all => all.map(t => t.name === name ? { ...t, sameAsAbove: t.sameAsAbove.map(s => ({ ...s, on: columns.includes(s.column) })) } : t));
+    send({ kind: "blanks", id: ++request.current, table: name, columns }, "Reading the table again…", m => {
+      if (m.kind !== "table") return;
+      setTables(all => all.map(t => t.name === name ? m.table : t));
+      // Filled-in cells can change what the table is taken to be; keep the name and type the person chose.
+      update(name, { match: 0, without: [] });
+      setReport(null);
+    });
+  }
   const chosen = tables.filter(t => plans[t.name]?.include);
   // In a standalone links table, endpoints explicitly named by the source
   // become sparse records, not identities inferred from thin air.
@@ -304,6 +315,8 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
   const omittedRows = report?.tables.reduce((total,table)=>total+
     table.skipped.reduce((sum,skip)=>sum+(skip.reason==="Blank row"?0:skip.count),0),0)??0;
   const exactRepeats = report?.tables.reduce((n,t)=>n+t.exactRepeats,0)??0;
+  const carried = report?.tables.flatMap(t=>t.sameAsAbove)??[];
+  const unsure = chosen.flatMap(t=>t.sameAsAbove.filter(s=>!s.on).map(s=>s.column));
   const repeatedNames = (report?.tables.flatMap(t=>t.repeatedNames)??[]).sort((a,b)=>b.records-a.records);
   const addedByType = useMemo(() => {
     const m = new Map<NodeType, number>();
@@ -411,6 +424,9 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
               <strong>{t.name}</strong>
               <span>{match?.shape.each??"Mossy needs your help reading this table."}</span>
               {t.above.length>0&&<span>Its headings are on row {t.headingRow}. Above them: “{t.above[0]}”{t.above.length>1?" and more":""}.</span>}
+              {t.carried>0&&<span>{count(t.carried,"cell")} left out in the file {t.carried===1?"is":"are"} read as the same as the row above
+                {t.sameAsAbove.some(s=>s.on)&&<> (blanks in {t.sameAsAbove.filter(s=>s.on).map(s=>"“"+s.column+"”").join(" and ")})</>}.</span>}
+              {t.sameAsAbove.some(s=>!s.on)&&<span>Some cells in “{t.sameAsAbove.find(s=>!s.on)!.column}” are blank. If they mean “same as above”, say so below.</span>}
               {(!match?.builtIn||match.missing.length>0)&&<em>Interpretation needs checking</em>}
             </div>;
           })}
@@ -464,6 +480,10 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
                 {t.openingRows.length > 1 && (!match.builtIn || t.above.length > 0) && <label className="ml-add-field"><span>Headings are on</span>
                   <select value={t.headingRow ?? ""} disabled={!!busy} onChange={e => chooseHeadings(t.name, Number(e.target.value))}>
                     {t.openingRows.map(r => <option key={r.n} value={r.n}>Row {r.n}: {r.text}</option>)}</select></label>}
+                {t.sameAsAbove.map(s => <label key={s.column} className="ml-add-include">
+                  <input type="checkbox" checked={s.on} onChange={e => readBlanks(t.name, t.sameAsAbove
+                    .filter(x => x.column === s.column ? e.target.checked : x.on).map(x => x.column))}/>
+                  <span>Blank cells in “{s.column}” mean the same as the row above</span></label>)}
                 {!match.builtIn && match.shape.records.filter(r => r.list || r.marks).map(r => <label key={r.key} className="ml-add-include">
                   <input type="checkbox" checked={!plan.without.includes(r.key)} onChange={e => update(t.name, { without: e.target.checked
                     ? plan.without.filter(x => x !== r.key) : [...plan.without, r.key] })}/>
@@ -550,6 +570,12 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
           {repeatedNames.length>1&&<>, and other names repeat too</>}. Mossy kept each row as its own record so nothing is lost.
           If that column isn’t what each row is about, change how Mossy understood the file.
         </p>}
+        {carried.length>0&&<p className="ml-add-warn" role="note">
+          Some cells were left out, so Mossy read them as the same as the row above: {carried.map(c=>"“"+c.column+"” in "+count(c.rows,"row")).join(", ")}.
+          If a blank means something else, go back and change how the file is read.</p>}
+        {unsure.length>0&&<p className="ml-add-warn" role="note">
+          Some cells in {unsure.map(c=>"“"+c+"”").join(" and ")} are blank. Mossy left them blank.
+          If they mean “same as above”, go back and change how the file is read.</p>}
         {exactRepeats>0&&<p className="ml-add-warn" role="note">
           {exactRepeats===1?"1 row is an exact repeat":exactRepeats.toLocaleString("en-GB")+" rows are exact repeats"} of another and will be shown once.
           If they are separate events or payments, add a reference column to the file so Mossy can tell them apart.
@@ -592,7 +618,9 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
               {tables.find(x => x.name === t.table)?.encoding === "windows-1252" && <p className="ml-small">Saved as older Windows text rather than UTF-8.
                 Check that accented letters look right.</p>}
               {t.skipped.length > 0 && <ul className="ml-add-skips">{t.skipped.map(s => <li key={s.reason}>{s.reason} · {s.count.toLocaleString("en-GB")}</li>)}</ul>}
-              {t.exactRepeats + t.sharedIdentifier + t.unnamedRows > 0 && <ul className="ml-add-skips">
+              {t.exactRepeats + t.sharedIdentifier + t.unnamedRows + t.continued + t.sameAsAbove.length > 0 && <ul className="ml-add-skips">
+                {t.sameAsAbove.map(s => <li key={s.column}>Left-out “{s.column}” read as the same as the row above · {s.rows.toLocaleString("en-GB")}</li>)}
+                {t.continued > 0 && <li>Went on describing the record named above them, so added to it · {t.continued.toLocaleString("en-GB")}</li>}
                 {t.exactRepeats > 0 && <li>Exact repeats of another row, shown once · {t.exactRepeats.toLocaleString("en-GB")}</li>}
                 {t.sharedIdentifier > 0 && <li>Combined with a row that has the same identifier; its details are kept as evidence · {t.sharedIdentifier.toLocaleString("en-GB")}</li>}
                 {t.unnamedRows > 0 && <li>Main name was blank, so only the other names in the row were used · {t.unnamedRows.toLocaleString("en-GB")}</li>}</ul>}

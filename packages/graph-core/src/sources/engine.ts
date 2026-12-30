@@ -2,7 +2,7 @@ import { parseGraphDocument, type GraphDocument, type GraphEdge, type GraphNode,
 import { normaliseIdentifier, type IdScheme } from "./identifiers";
 import { readPolarity } from "../systems";
 import { headingIndex, isTick, render, sentenceCase, normaliseHeading, splitNames, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
-import { notARecord, type SourceTable } from "./tables";
+import { isDate, isFigure, notARecord, type SourceTable } from "./tables";
 
 /**
  * The one engine: tables + shapes → records and links, joined on identifiers
@@ -52,6 +52,8 @@ interface Draft {
   description: string; region: string; tags: string[]; properties: Record<string, string>; fields?: Record<string, string>;
   latitude: number | null; longitude: number | null; postcode: string;
   receipt: SourceOrigin; primary: boolean; existingOnly: boolean;
+  /** The row above named this record and this row goes on describing it. */
+  continues?: boolean;
   /** The row's whole content, when the row is about this record and nothing else identifies it. */
   content?: string;
   grant?: { from: number; to: number; amount: string; currency: string; date: string; programme: string };
@@ -72,6 +74,10 @@ export interface TableReport {
   unnamedRows: number;
   /** Names on several rows with different details, kept as separate records (most repeated first). */
   repeatedNames: { label: string; records: number }[];
+  /** Cells left out in the file and read as the same as the row above, by column. */
+  sameAsAbove: { column: string; rows: number }[];
+  /** Rows that go on describing the record named above them. */
+  continued: number;
 }
 export interface SameNameCandidate { a: string; b: string; label: string; aSource: string; bSource: string }
 export interface SourceResult {
@@ -99,6 +105,7 @@ function fieldsFor(spec: RecordTemplate["fields"], headings: string[], row: stri
 export function applySources(plans: PlannedTable[], base: GraphDocument | null, title = "Imported data"): SourceResult {
   const drafts: Draft[] = [];
   const links: DraftLink[] = [];
+  const continued: [number, number][] = [];
   const reports: TableReport[] = [];
   const rowsOf = new Map<string, { drafts: number[]; links: number[]; use: UseMode; report: TableReport }>();
 
@@ -106,7 +113,8 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     const { table, shape } = plan;
     const index = headingIndex(table.headings);
     const report: TableReport = { table: table.name, shape: shape.name, use: plan.use, rows: table.rows.length, used: 0,
-      skipped: [], added: {}, filledIn: 0, links: 0, unresolvedLinks: 0, exactRepeats: 0, sharedIdentifier: 0, unnamedRows: 0, repeatedNames: [] };
+      skipped: [], added: {}, filledIn: 0, links: 0, unresolvedLinks: 0, exactRepeats: 0, sharedIdentifier: 0, unnamedRows: 0, repeatedNames: [], continued: 0,
+      sameAsAbove: table.headings.map((column, c) => ({ column, rows: table.carried?.filter(x => x.includes(c)).length ?? 0 })).filter(x => x.rows) };
     reports.push(report);
     const skip = (reason: string) => {
       const s = report.skipped.find(x => x.reason === reason);
@@ -121,7 +129,10 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     const knownNames = new Set<string>();
     if (shape.records.some(t => t.list)) for (const t of shape.records) if (t.fields === "row")
       for (const row of table.rows) knownNames.add(render(t.label, row, index).toLocaleLowerCase("en-GB").replace(/\s+/g, " "));
+    /** The latest row's own record, for the rows beneath that leave its name out. */
+    const latest = new Map<string, number>();
     table.rows.forEach((row, r) => {
+      const filled = table.carried?.[r] ?? [];
       const recordNumber = table.recordNumbers?.[r] ?? table.firstRecordNumber + r;
       const rowKey = table.name + "\u0000" + recordNumber;
       if (publicCol !== undefined && HIDDEN.has((row[publicCol] ?? "").trim().toLowerCase())) { skip("Marked not public"); return; }
@@ -133,7 +144,8 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       }
       const extra = notARecord(row, table.headings.length);
       if (extra) { skip(extra); return; }
-      const receipt = (recordId: string): SourceOrigin => ({ system, recordId, fileName: table.file, recordNumber, shape: shape.name });
+      const receipt = (recordId: string): SourceOrigin => ({ system, recordId, fileName: table.file, recordNumber, shape: shape.name,
+        ...(filled.length ? { carried: filled.map(c => table.headings[c]) } : {}) });
       const local = new Map<string, number>();
       const lists = new Map<string, number[]>();
       const made: number[] = [];
@@ -183,6 +195,14 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           longitude: coordinate(render(t.place?.longitude, row, index), -180, 180),
           postcode: pc, receipt: receipt(t.key + ":" + (ids[0] ?? locals[0] ?? label)),
           primary: t.fields !== undefined, existingOnly: !!t.existingOnly });
+        if (t.fields === "row" && !t.grant && !t.list) {
+          const from = templateColumns(t.label).map(c => index.get(normaliseHeading(c))).find(c => c !== undefined && (row[c] ?? "").trim());
+          const above = latest.get(t.key);
+          // A date or a figure is not a name: rows under one date are still separate rows.
+          if (above !== undefined && from !== undefined && filled.includes(from) && drafts[above].label === label && !ids.length && !locals.length &&
+            !isDate(label) && !isFigure(label)) { drafts[n].continues = true; continued.push([above, n]); if (!namedOnce) report.continued++; }
+          latest.set(t.key, n);
+        }
         if (t.list || ticked) lists.set(t.key, [...(lists.get(t.key) ?? []), n]); else local.set(t.key, n);
         made.push(n);
         }
@@ -265,6 +285,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       ownRows.set(d.key, rows.add(find(d.n)));
     }
   }
+  for (const [above, n] of continued) union(above, n);
   // A name mentioned elsewhere in the table means the row about it, when there is exactly one.
   for (const [key, rows] of ownRows) {
     const mentionedAt = byKey.get(key), roots = new Set([...rows].map(find));
@@ -427,7 +448,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     if (!liveGroup.get(root)) continue;
     // The row about a record speaks before a list that only names it.
     const kept = ds.filter(d => keepRow.get(d.row)).sort((a, b) => Number(!!(a.template.list || a.template.marks)) - Number(!!(b.template.list || b.template.marks)));
-    const hit = groupExisting.get(root);
+    const hit = groupExisting.get(root), severalRows = kept.some(d => d.continues);
     let node: GraphNode;
     if (hit) node = nodes.get(hit.id)!;
     else {
@@ -456,6 +477,12 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       const props = { ...(node.properties ?? {}) };
       const isNewNode = !hit && !node.origin;
       if (d.fields && (isNewNode || !node.properties)) Object.assign(props, d.fields);
+      // One record described over several rows shows what each of them says.
+      else if (d.fields && d.continues && !hit) for (const [k, v] of Object.entries(d.fields)) {
+        const prev = props[k];
+        if (prev === undefined) props[k] = v;
+        else if (typeof prev === "string" && !/post ?code|latitude|longitude/i.test(k) && !prev.split("; ").includes(v)) props[k] = prev + "; " + v;
+      }
       for (const [k, v] of Object.entries(d.properties)) {
         const prev = props[k];
         if (prev === undefined || prev === "") props[k] = v;
@@ -470,7 +497,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       const key = d.primary ? d.row : d.shape.id + ":" + d.table;
       if (!sawReceipt.has(key)) {
         sawReceipt.add(key);
-        const r: SourceOrigin = { ...d.receipt, ...(d.fields && !(isNewNode && !node.origin) ? { fields: d.fields } : {}) };
+        const r: SourceOrigin = { ...d.receipt, ...(d.fields && (severalRows || !(isNewNode && !node.origin)) ? { fields: d.fields } : {}) };
         if (!node.origin) node.origin = { ...d.receipt };
         const receipts = node.receipts ?? [];
         if (!receipts.some(x => x.fileName === r.fileName && x.recordNumber === r.recordNumber && x.recordId === r.recordId)) receipts.push(r);

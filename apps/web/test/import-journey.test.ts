@@ -7,7 +7,7 @@ import {canReviewDirectly} from "../src/lib/import-journey";
 function table(name:string,csv:string):TableInfo {
   const parsed=readDelimited(name,csv);
   return {name:parsed.name,file:name,format:parsed.format,headings:parsed.headings,
-    rows:parsed.rows.length,bytes:csv.length,large:false,encoding:null,headingRow:1,above:[],openingRows:[],sample:parsed.rows.slice(0,5),
+    rows:parsed.rows.length,bytes:csv.length,large:false,encoding:null,headingRow:1,above:[],openingRows:[],sameAsAbove:[],carried:0,sample:parsed.rows.slice(0,5),
     matches:recogniseTable(parsed).map(m=>({...m,missing:missingColumns(m.shape,parsed)}))};
 }
 const plan=(tables:TableInfo[],use:"records"|"fill"="records")=>

@@ -1,0 +1,29 @@
+TABLE blank-means-unknown.csv
+Headings, row 1: Organisation | Town | Phone | Notes
+Read as: List of records. Each row is one record named in “Organisation”.
+Leaves blank, and says so: Organisation
+Rows: 6, used 5
+Left out: No name in the “Organisation” column, 1
+
+RECORDS
+Mill Shed (organisation), from row 2
+    Organisation: Mill Shed
+    Town: Northmoor
+    Notes: Open Saturdays
+Tide House (organisation), from row 4
+    Organisation: Tide House
+Canal Yard (organisation), from row 5
+    Organisation: Canal Yard
+    Town: Eastfold
+    Phone: 01632 960002
+Bell Green Hall (organisation), from row 6
+    Organisation: Bell Green Hall
+    Phone: 01632 960003
+    Notes: Closed in August
+Fern Lane Studio (organisation), from row 7
+    Organisation: Fern Lane Studio
+    Town: Eastfold
+
+LINKS
+
+ARE THESE THE SAME?

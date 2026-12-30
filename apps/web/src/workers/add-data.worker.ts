@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {
   applySources, missingColumns, parseGraphDocument, placeByPostcode, readDelimited, readHead, readJson, readXlsx,
-  recogniseTable, rowMatcher, streamDelimited, summarisePlaces, wantedKeys, withHeadingRow,
+  fillFromAbove, proposeReading, recogniseTable, rowMatcher, streamDelimited, summarisePlaces, wantedKeys, withHeadingRow,
   readText, TextReader, type TextEncoding,
   type GraphDocument, type PlacesSummary, type PlannedTable, type PostcodeCentroids, type Shape, type SourceResult,
   type SourceTable, type UseMode
@@ -20,6 +20,10 @@ export type TableInfo = {
   sample: string[][]; large: boolean; matches: { shape: Shape; score: number; builtIn: boolean; missing: string[] }[];
   /** Which row the headings came from, and the first rows to choose from instead. */
   encoding: TextEncoding | null; headingRow: number | null; above: string[]; openingRows: { n: number; text: string }[];
+  /** Columns whose blank cells may mean "same as above", and whether they are being read that way. */
+  sameAsAbove: { column: string; on: boolean }[];
+  /** Cells read as the same as the row above, for whatever reason. */
+  carried: number;
 };
 export type MapFile = { file: string; title: string; nodes: number; edges: number };
 export type SameNameRow = { a: string; b: string; label: string; aLabel: string; aType: string; bType: string; aSource: string; bSource: string;
@@ -31,6 +35,7 @@ export type AddReport = Omit<SourceResult, "graph" | "sameName"> & {
 export type AddCommand =
   | { kind: "read"; id: number; files: File[] }
   | { kind: "headings"; id: number; table: string; row: number }
+  | { kind: "blanks"; id: number; table: string; columns: string[] }
   | { kind: "apply"; id: number; plans: { table: string; shape: Shape; use: UseMode }[]; maps: string[]; base: GraphDocument | null; title: string }
   | { kind: "exact"; id: number }
   | { kind: "finish"; id: number };
@@ -43,7 +48,9 @@ export type AddMessage =
   | { kind: "graph"; id: number; graph: GraphDocument }
   | { kind: "failed"; id: number; message: string };
 
+/** Tables as they are being read, and as the file gave them. */
 const tables = new Map<string, SourceTable>();
+const originals = new Map<string, SourceTable>();
 const largeFiles = new Map<string, File>();
 const sizes = new Map<string, number>();
 const encodings = new Map<string, TextEncoding>();
@@ -64,19 +71,27 @@ async function loadCentroids(): Promise<PostcodeCentroids | null> {
 }
 
 const words = (cells: string[]) => cells.map(c => c.trim()).filter(Boolean).join(" · ").slice(0, 90);
-function info(table: SourceTable, bytes: number, large: boolean, rows: number | null): TableInfo {
-  sizes.set(table.name, bytes);
+/** `blank`: the columns a person chose to read as "same as above"; otherwise Mossy proposes. */
+function info(original: SourceTable, bytes: number, large: boolean, rows: number | null, blank?: string[]): TableInfo {
+  sizes.set(original.name, bytes); originals.set(original.name, original);
+  // Only the opening of a large file is read here, so its blanks are left alone.
+  const found = large ? { blank: [], maybe: [], table: original } : proposeReading(original);
+  const on = blank ?? found.blank;
+  const table = blank ? fillFromAbove(original, blank) : found.table;
+  tables.set(table.name, table);
   const above = table.above ?? [];
   const opening = table.headingCells && !large ? [...above, { n: table.headingRow!, cells: table.headingCells },
-    ...table.rows.slice(0, 12).map((cells, i) => ({ n: table.recordNumbers?.[i] ?? table.firstRecordNumber + i, cells }))] : [];
+    ...original.rows.slice(0, 12).map((cells, i) => ({ n: table.recordNumbers?.[i] ?? table.firstRecordNumber + i, cells }))] : [];
   return { name: table.name, file: table.file, format: table.format, headings: table.headings, rows, bytes,
     sample: table.rows.slice(0, 5), large, encoding: encodings.get(table.file) ?? null, headingRow: table.headingRow ?? null, above: above.map(a => words(a.cells)).filter(Boolean).slice(0, 5),
     openingRows: opening.map(r => ({ n: r.n, text: words(r.cells) })).filter(r => r.text).slice(0, 12),
+    sameAsAbove: [...found.blank, ...found.maybe].map(column => ({ column, on: on.includes(column) })),
+    carried: table.carried?.reduce((n, c) => n + c.length, 0) ?? 0,
     matches: recogniseTable(table).map(m => ({ ...m, missing: missingColumns(m.shape, table) })) };
 }
 
 async function read(id: number, files: File[]) {
-  tables.clear(); largeFiles.clear(); sizes.clear(); encodings.clear(); mossline.clear(); result = null;
+  tables.clear(); originals.clear(); largeFiles.clear(); sizes.clear(); encodings.clear(); mossline.clear(); result = null;
   const out: TableInfo[] = [], maps: MapFile[] = [], problems: { file: string; message: string }[] = [];
   for (const file of files) {
     stage(id, "Reading " + file.name + "…");
@@ -89,7 +104,7 @@ async function read(id: number, files: File[]) {
       const lower = file.name.toLowerCase();
       if (lower.endsWith(".xlsx")) {
         if (file.size > MAX_WHOLE_FILE) throw Error("This workbook is too large to open here. Save each sheet as CSV and add those instead.");
-        for (const t of readXlsx(file.name, new Uint8Array(await file.arrayBuffer()))) { tables.set(t.name, t); out.push(info(t, file.size, false, t.rows.length)); }
+        for (const t of readXlsx(file.name, new Uint8Array(await file.arrayBuffer()))) out.push(info(t, file.size, false, t.rows.length));
       } else if (lower.endsWith(".xls")) {
         throw Error("Older .xls workbooks cannot be read. Save it as .xlsx or CSV.");
       } else if (lower.endsWith(".json")) {
@@ -99,17 +114,17 @@ async function read(id: number, files: File[]) {
           const g = parseGraphDocument(r.graph);
           mossline.set(file.name, g); maps.push({ file: file.name, title: g.title, nodes: g.nodes.length, edges: g.edges.length });
         }
-        else for (const t of r.tables) { tables.set(t.name, t); out.push(info(t, file.size, false, t.rows.length)); }
+        else for (const t of r.tables) out.push(info(t, file.size, false, t.rows.length));
       } else if (file.size > LARGE_FILE) {
         // Only the heading and first rows now; the rest is streamed when used.
         const opening = new TextReader();
         const head = readHead(file.name, opening.read(new Uint8Array(await file.slice(0, 256_000).arrayBuffer())));
         encodings.set(file.name, opening.encoding);
-        tables.set(head.name, head); largeFiles.set(head.name, file);
+        largeFiles.set(head.name, file);
         out.push(info(head, file.size, true, null));
       } else {
         const t = readDelimited(file.name, await wholeText());
-        tables.set(t.name, t); out.push(info(t, file.size, false, t.rows.length));
+        out.push(info(t, file.size, false, t.rows.length));
       }
     } catch (error) {
       problems.push({ file: file.name, message: error instanceof Error ? error.message : "Could not read this file." });
@@ -232,11 +247,15 @@ self.onmessage = (event: MessageEvent<AddCommand>) => {
     try {
       if (job.kind === "read") await read(job.id, job.files);
       else if (job.kind === "headings") {
-        const t = tables.get(job.table);
+        const t = originals.get(job.table);
         if (!t || largeFiles.has(job.table)) throw Error("The headings of this file can't be changed here.");
         const next = withHeadingRow(t, job.row);
-        tables.set(next.name, next);
         post({ kind: "table", id: job.id, table: info(next, sizes.get(next.name) ?? 0, false, next.rows.length) });
+      }
+      else if (job.kind === "blanks") {
+        const t = originals.get(job.table);
+        if (!t || largeFiles.has(job.table)) throw Error("Blank cells in this file can't be changed here.");
+        post({ kind: "table", id: job.id, table: info(t, sizes.get(t.name) ?? 0, false, t.rows.length, job.columns) });
       }
       else if (job.kind === "apply") await apply(job.id, job);
       else if (job.kind === "exact") await exact(job.id);

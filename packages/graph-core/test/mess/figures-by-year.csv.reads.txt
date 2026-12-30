@@ -1,0 +1,17 @@
+TABLE figures-by-year.csv
+Headings, row 1: Ward | Indicator | 2019 | 2020 | 2021 | 2022 | 2023
+Read as: Figures by year. Each row gives “Ward” yearly figures for one “Indicator”.
+Rows: 3, used 3
+
+RECORDS
+Dalston (place), from row 2
+Children in low income families (%) (topic), from row 2
+Hackney Wick (place), from row 3
+Harringay (place), from row 4
+
+LINKS
+Dalston > has yearly figures for > Children in low income families (%)
+Hackney Wick > has yearly figures for > Children in low income families (%)
+Harringay > has yearly figures for > Children in low income families (%)
+
+ARE THESE THE SAME?

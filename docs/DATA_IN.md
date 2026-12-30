@@ -20,6 +20,16 @@ spreadsheet all go through the same engine. There are no separate importers.
    - **Totals and notes.** A row such as `TOTAL,,£25,000` whose other cells are
      only figures, or a lone `Source: …` under the table, is left out and
      counted with its reason.
+   - **Blank means the same as above** (`same-as-above.ts`). Merged Excel cells
+     and ditto marks (`"`, *ditto*, *as above*) always repeat the row above.
+     Blank cells are read that way only when a leading column is plainly written
+     once per group: at least a quarter of its cells are blank, its names are
+     hardly ever repeated in full, and every row beneath still says something of
+     its own. Otherwise they stay blank and the review says so. The person can turn each column on or off.
+     A blank row or a new name to the left stops the repeating. In a layout
+     Mossy knows, such as 360Giving, a blank stays blank. Each receipt lists the
+     cells its row left out. Rows that leave out their own record's name go on
+     describing that record, so they are added to it.
    - **Older text files.** Files that are not UTF-8 are read as Windows text or
      UTF-16, worked out from their bytes (`text.ts`), so accents survive. The
      review says when a file was read as older Windows text.
@@ -167,6 +177,19 @@ person, number and grant in them is invented; charity numbers (`199xxxx`,
 registers have issued. *Try it with sample files* in Add data uses them, as do
 `packages/graph-core/test/sources.test.ts` and `apps/web/e2e/add-data.spec.ts`.
 
+## The mess test
+
+`packages/graph-core/test/mess/` holds invented messy files: titles above the
+headings, grids of ticks, merged cells, ditto marks, blanks, old encodings,
+the same organisation typed three ways. Beside each is a `.reads.txt` saying in
+plain words what Mossy should make of it. `test/mess.test.ts` checks every one
+on every change, and that adding the same file twice adds nothing.
+
+To add a mess: put an **invented** file in the folder (never a real export), run
+`MESS_WRITE=1 npx tsx --test packages/graph-core/test/mess.test.ts` to write its `.reads.txt`,
+then read that file against the original. Commit it only when it is right; it is
+what later changes are held to. If it is wrong, fix the reader, not the file.
+
 ## Adding a source
 
 Write a shape, not an importer. Add it to `BUILT_IN_SHAPES` with `match`
@@ -179,5 +202,4 @@ benefits.
 
 - Live lookups from the Charity Commission or Companies House APIs.
 - Saving a person's adjusted shape for reuse.
-- Merging same-name records after saving (the review happens before saving).
 - Older `.xls` workbooks (save as `.xlsx` or CSV).
