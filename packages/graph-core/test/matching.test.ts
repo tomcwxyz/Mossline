@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyEdits, applySources, describeEdit, editSchema, emptyEdits, findMatches, makeEdit, oneLetterApart, parseEdits, readDelimited, recogniseTable, recordEdit, setUndone,
+import { applyEdits, applySources, describeEdit, editSchema, emptyEdits, findMatches, followMerged, makeEdit, mergePairs, newStep, newStory, oneLetterApart, parseEdits, readDelimited, recogniseTable, recordEdit, setUndone, unansweredPairs,
   type EditLayer, type EditOp, type GraphDocument, type GraphNode } from "../src/index";
 
 /** Every name here is invented. */
@@ -127,4 +127,40 @@ test("a large map is checked quickly", () => {
   const ms = performance.now() - started;
   console.log("  20,000 records in " + Math.round(ms) + " ms");
   assert.ok(ms < 8000);
+});
+
+test("pairs ticked while adding data become one change per record", () => {
+  const edits = mergePairs([["n0", "n1"], ["n0", "n2"], ["n1", "n2"], ["n3", "n4"]], id => id.toUpperCase(), "Sam", "why");
+  assert.deepEqual(edits.map(e => e.op), [{ kind: "merge-nodes", keep: "n0", drop: ["n1", "n2"], labels: ["N0", "N1", "N2"] },
+    { kind: "merge-nodes", keep: "n3", drop: ["n4"], labels: ["N3", "N4"] }]);
+  const g = map(["A one", "A two", "A three", "B one", "B two"]);
+  const r = applyEdits(g, edits.reduce(recordEdit, emptyEdits()));
+  assert.deepEqual([r.graph.nodes.map(n => n.id), r.stale.length], [["n0", "n3"], 0]);
+  // Joined up late: two groups that a later pair makes one.
+  assert.equal(mergePairs([["n0", "n1"], ["n2", "n3"], ["n1", "n3"]], id => id, "Sam").length, 1);
+  const many = mergePairs(Array.from({ length: 120 }, (_, i) => ["k", "d" + i] as const), id => id, "Sam");
+  assert.ok(many.length === 3 && many.every(e => editSchema.safeParse(e).success));
+});
+
+test("a question already answered is not asked again when more data is added", () => {
+  const g = map(["A", "B", "C", "D", "New"]);
+  const answers = applyEdits(g, layer({ kind: "merge-nodes", keep: "n1", drop: ["n2"], labels: [] }, { kind: "merge-nodes", keep: "n0", drop: ["n1"], labels: [] },
+    { kind: "keep-apart", ids: ["n0", "n3"], labels: [] }));
+  assert.equal(answers.merged.get("n2"), "n0", "followed to the end");
+  const ask = [["n0", "n2"], ["n2", "n3"], ["n0", "n4"], ["n1", "n4"], ["n3", "n4"]].map(([a, b]) => ({ a, b }));
+  assert.deepEqual(unansweredPairs(ask, answers), [{ a: "n0", b: "n4" }, { a: "n3", b: "n4" }]);
+});
+
+test("a story follows combined records without being rewritten", () => {
+  const story = newStory("S"), step = newStep({ lens: "network", record: "n1", funder: "n1" });
+  step.marks.push({ id: "r", kind: "ring", targets: ["n0", "n1", "n2"] }, { id: "a", kind: "arrow", targets: ["n0", "n1"] }, { id: "b", kind: "arrow", targets: ["n1", "n2"] },
+    { id: "c", kind: "callout", targets: ["n1"], text: "x" });
+  step.media.push({ id: "m", kind: "quote", text: "q", who: "w", consent: true, record: "n1" });
+  story.steps.push(step, newStep({ lens: "map" }));
+  const before = JSON.stringify(story), shown = followMerged(story, new Map([["n1", "n0"]]));
+  const [s] = shown.steps;
+  assert.deepEqual([s.view.record, s.view.funder, s.media[0].record], ["n0", "n0", "n0"]);
+  assert.deepEqual(s.marks.map(m => m.id + ":" + m.targets), ["r:n0,n2", "b:n0,n2", "c:n0"]);
+  assert.equal(JSON.stringify(story), before);
+  assert.equal(followMerged(story, new Map()), story);
 });

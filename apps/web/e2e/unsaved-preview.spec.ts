@@ -220,3 +220,81 @@ test("look-alike names are asked about, combined, undone and remembered",async({
   await expect(page.locator(".ml-edit-changes")).toContainText("Kept apart “A");
   await expect(panel).not.toContainText("may be the same thing");
 });
+
+test("records combined while adding data can be undone, and answers aren't asked again",async({page})=>{
+  await review(page,"partners.csv",Buffer.from("Organisation,Town\nMill Shed,Leeds\nThe Mill Shed Ltd,Leeds\nTide House,Hull\n"));
+  const same=page.locator(".ml-add-same li");
+  await expect(same).toHaveCount(1);
+  await expect(same).toContainText("Mill Shed and The Mill Shed Ltd");
+  await same.getByRole("checkbox").check();
+  await expect(same).toContainText("Will be combined");
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await expect(page.locator(".ml-data-toggle")).toContainText("2");
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  await expect(page.getByRole("region",{name:"Unsaved map preview"})).toHaveCount(0);
+  await expect(page.locator(".ml-data-toggle")).toContainText("2");
+
+  // More data for the same map: the answered pair isn't listed, a new one is, and it is combined as a change too.
+  const add=async(rows:string)=>{
+    await page.locator(".ml-dataset summary").click();
+    await page.getByRole("button",{name:/^Add data/}).click();
+    await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"partners.csv",mimeType:"text/csv",buffer:Buffer.from("Organisation,Town\n"+rows)});
+    await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  };
+  await add("Mill Shed,Leeds\nThe Mill Shed Ltd,Leeds\nTide House,Hull\nTide House Ltd,Hull\n");
+  await expect(same).toHaveCount(1);
+  await expect(same).toContainText("Tide House");
+  await same.getByRole("checkbox").check();
+  await page.getByRole("button",{name:"Add and explore"}).click();
+  await expect(page.locator(".ml-toast")).toContainText("1 pair combined");
+  await expect(page.locator(".ml-data-toggle")).toContainText("2");
+
+  await page.getByRole("button",{name:/^Edit · 2/}).click();
+  await page.getByRole("group",{name:"Editing"}).getByRole("button",{name:/Changes/}).click();
+  const changes=page.locator(".ml-edit-changes");
+  await expect(changes).toContainText("Combined “Tide House” and “Tide House Ltd”");
+  await expect(changes).toContainText("Ticked as the same when the data was added");
+  await changes.getByRole("button",{name:/^Undo/}).first().click();
+  await expect(page.locator(".ml-data-toggle")).toContainText("3");
+});
+
+test("a story follows a combined record, and goes back when that is undone",async({page})=>{
+  await review(page,"partners.csv",Buffer.from("Organisation,Town\nMill Shed,Leeds\nMill Shed Trust,Leeds\nTide House,Hull\n"));
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  await expect(page.getByRole("region",{name:"Unsaved map preview"})).toHaveCount(0);
+  await page.locator(".ml-toast button").click();
+  const panel=page.locator(".ml-inspector"),editor=page.getByRole("complementary",{name:"Writing a story"});
+  const stories=async()=>{await page.locator(".ml-dataset summary").click();await page.getByRole("button",{name:/^Stories/}).click();};
+  await page.locator(".ml-data-toggle").click();
+  await page.locator(".ml-data-table tbody tr").filter({hasText:"Mill Shed Trust"}).locator(".ml-data-locate").click();
+  await page.getByRole("button",{name:"Close data table"}).click();
+  await stories();
+  await editor.getByLabel("New story").fill("The shed");
+  await editor.getByRole("button",{name:"Start a story"}).click();
+  await editor.getByRole("button",{name:"Add a step from this view"}).click();
+  await editor.getByLabel("Heading").fill("Where it began");
+  await expect(editor.locator(".ml-story-view")).toContainText("Mill Shed Trust");
+  await editor.getByRole("button",{name:"Close stories"}).click();
+  await page.getByRole("button",{name:"Clear selection"}).click();
+
+  await panel.getByRole("button",{name:/Check them/}).click();
+  await panel.getByLabel("Keep the name").selectOption("Mill Shed");
+  await panel.getByRole("button",{name:"Same, combine them"}).click();
+  // It reopens on the step being written.
+  await stories();
+  await expect(editor.locator(".ml-story-view")).toContainText("Mill Shed selected");
+  await expect(panel.locator("h2")).toHaveText("Mill Shed");
+  await expect(editor).not.toContainText("in the map any more");
+  // Writing more doesn't change which record the author chose.
+  await editor.getByLabel("Heading").fill("Where it all began");
+  await editor.getByRole("button",{name:"Close stories"}).click();
+  await page.getByRole("button",{name:"Clear selection"}).click();
+  await page.getByRole("button",{name:/^Edit · 1/}).click();
+  await page.getByRole("group",{name:"Editing"}).getByRole("button",{name:/Changes/}).click();
+  await page.locator(".ml-edit-changes").getByRole("button",{name:/^Undo/}).click();
+  // It reopens on the step being written.
+  await stories();
+  await expect(editor.locator(".ml-story-view")).toContainText("Mill Shed Trust selected");
+  await expect(editor.getByLabel("Heading")).toHaveValue("Where it all began");
+});

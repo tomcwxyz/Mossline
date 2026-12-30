@@ -56,9 +56,11 @@ const viewSummary = (v: StoryView, labelOf: (id: string) => string) => {
 };
 
 // ---- Writing a story ---------------------------------------------------------------
-export function StoryEditor({ stories, story, graph, stepIndex, labelOf, captureView, picking, onPick, onStep, onChange, onCreate,
+export function StoryEditor({ stories, story, shown = story, graph, stepIndex, labelOf, captureView, picking, onPick, onStep, onChange, onCreate,
   onOpen, onDelete, onRead, onPresent, onClose, onSave, canWrite = true, shared = false, local = [], onMoveLocal, onPrint }: {
-  stories: Story[]; story: Story | null; graph: GraphDocument; stepIndex: number; labelOf: (id: string) => string;
+  stories: Story[]; story: Story | null;
+  /** The story as it reads on the map, with combined records followed. Checks use this; edits go to the story. */
+  shown?: Story | null; graph: GraphDocument; stepIndex: number; labelOf: (id: string) => string;
   captureView: () => StoryView; picking: MarkPick | null; onPick: (p: MarkPick | null) => void;
   onStep: (i: number) => void; onChange: (s: Story) => void; onCreate: (title: string) => void;
   onOpen: (id: string | null) => void; onDelete: (id: string) => void; onRead: () => void; onPresent: () => void; onClose: () => void;
@@ -74,7 +76,7 @@ export function StoryEditor({ stories, story, graph, stepIndex, labelOf, capture
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [imageError, setImageError] = useState("");
   const [open, setOpen] = useState(true);
-  const problems = useMemo(() => story ? storyProblems(story, graph) : [], [story, graph]);
+  const problems = useMemo(() => shown ? storyProblems(shown, graph) : [], [shown, graph]);
   useEffect(() => { setConfirmDelete(false); setImageError(""); }, [story?.id, stepIndex]);
 
   const step = story?.steps[stepIndex] ?? null;

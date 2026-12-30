@@ -7,7 +7,7 @@ import {
   emptyLayoutHistory, recordLayoutMovement, undoLayoutMovement, redoLayoutMovement,
   collaborationGraph, compareGraphDocuments, filterGraph, graphFingerprint, parseGraphDocument, applyEdits,
   findRecordedRoutes, findReachableDestinations, findStructuralJunctions,
-  type GraphDocument, type EditLayer, type ConnectionTrail,
+  emptyEdits, recordEdit, type Edit, type GraphDocument, type EditLayer, type ConnectionTrail,
   type NodeType, type CollaborationBasis, type SavedPerspective, type NodeStyleOverride, type LayoutHistory, type LayoutPositions,
   type FundingFullAnalysis,
   MAP_LIBRARY_STORAGE_KEY,LEGACY_GRAPH_STORAGE_KEY
@@ -20,6 +20,7 @@ import {mossyOverview} from "../lib/mossy-findings";
 import type {AtlasLens} from "@mossline/graph-core";
 import {FieldAtlasWorkspace} from "./FieldAtlasWorkspace";
 import {AddData,type AddTarget} from "./AddData";
+import {EDITOR_KEY,appendMapEdits,readMapEdits} from "../lib/map-edits-store";
 import {useAtlasTheme} from "./atlas/theme";
 import {ThemeButton,Wordmark} from "./atlas/Wordmark";
 import {CoverageReport,NodeInspector,RelationshipInspector} from "./NetworkInspector";
@@ -161,7 +162,7 @@ export function MapStudio() {
   /** The one way in for files: where it was opened from decides the default target and the return. */
   const [addData,setAddData]=useState<{from:"atlas"|"home"|"studio";intent:"general"|"funding"|"the-list";starterId?:string}|null>(null);
   /** No entry is added to the map library until the person explicitly keeps this. */
-  const [previewMap,setPreviewMap]=useState<{source:GraphDocument;from:"atlas"|"home"|"studio";summary:string}|null>(null);
+  const [previewMap,setPreviewMap]=useState<{source:GraphDocument;from:"atlas"|"home"|"studio";summary:string;edits:EditLayer}|null>(null);
   const [atlasMessage,setAtlasMessage]=useState("");
   const clearAtlasMessage=useCallback(()=>setAtlasMessage(""),[]);
 
@@ -565,7 +566,12 @@ export function MapStudio() {
     }finally{setImportBusy(false);setImportStage("");}
   }
 
-  async function commitAddedData(next:GraphDocument,target:AddTarget,title:string,summary:string):Promise<true|string>{
+  // Read while the map is closed for adding data: questions already answered aren't asked again.
+  const addDataAnswers=useMemo(()=>addData&&activeMapId
+    ?applyEdits(graph,readMapEdits(window.localStorage,activeMapId,activeShared)):undefined,[addData,activeMapId,activeShared,graph]);
+  const addDataEditor=useMemo(()=>{if(!addData)return undefined;
+    try{return window.localStorage.getItem(EDITOR_KEY)||undefined;}catch{return undefined;}},[addData]);
+  async function commitAddedData(next:GraphDocument,target:AddTarget,title:string,summary:string,added:Edit[]):Promise<true|string>{
     if(target==="new"&&localMaps.length>=MAX_LOCAL_MAPS)
       return "This browser already holds "+MAX_LOCAL_MAPS+" maps. Export and remove one, or add to the current map instead.";
     const proposed=target==="new"?{...next,title:title.slice(0,100)}:{...next,title:graph.title};
@@ -575,8 +581,12 @@ export function MapStudio() {
         storageId=target==="add"?(localMaps.find(m=>m.id===activeMapId)?.generalDatasetId??crypto.randomUUID()):crypto.randomUUID();
         await saveGeneralGraph(storageId,proposed);
       }
-      const ok=target==="new"?createNewMap(proposed,undefined,undefined,storageId):updateGraph(proposed,storageId);
+      const mapId=target==="new"?crypto.randomUUID():activeMapId;
+      const ok=target==="new"?createNewMap(proposed,undefined,undefined,storageId,undefined,mapId!):updateGraph(proposed,storageId);
       if(!ok)return "Could not save in this browser's storage. Export a backup of your maps, then try again.";
+      // The records are safe by now; if the answers can't be kept, the map simply asks again.
+      if(added.length&&!(mapId&&appendMapEdits(window.localStorage,mapId,added,target==="add"?activeShared:undefined)))
+        summary+=" The records you ticked as the same couldn't be combined, so they are still separate.";
       // Data added to a shared map goes to everyone with it.
       if(target==="add"&&activeShared&&activeShared.role!=="viewer"&&activeMapId){
         try{
@@ -598,9 +608,9 @@ export function MapStudio() {
     return true;
   }
 
-  function previewAddedData(source:GraphDocument,title:string,summary:string){
+  function previewAddedData(source:GraphDocument,title:string,summary:string,added:Edit[]){
     if(!addData)return;
-    setPreviewMap({source:{...source,title:title.slice(0,100)},from:addData.from,summary});
+    setPreviewMap({source:{...source,title:title.slice(0,100)},from:addData.from,summary,edits:added.reduce(recordEdit,emptyEdits())});
     setPreferredLens(mossyOverview(source).recommended);
     setFieldAtlasOpen(true);
     setExperienceSpace("studio");
@@ -693,7 +703,7 @@ export function MapStudio() {
 
   if(addData){
     const fundingMap=!!activeFundingMap?.fundingDatasetId;
-    return <AddData base={graph} baseTitle={graph.title} canAddToBase={!fundingMap}
+    return <AddData base={graph} answers={addDataAnswers} editor={addDataEditor} baseTitle={graph.title} canAddToBase={!fundingMap}
       startWith={addData.from==="home"||graphKey===DEMO_KEY?"new":"add"} intent={addData.intent}
       starter={addData.starterId?richLabExample(addData.starterId):undefined}
       onClose={()=>setAddData(null)} onCommit={commitAddedData} onPreview={previewAddedData}
@@ -702,7 +712,7 @@ export function MapStudio() {
 
   if(previewMap)return <div className="mossline-field-atlas-entry">
     <FieldAtlasWorkspace key={"preview:"+graphFingerprint(previewMap.source)}
-      graph={previewMap.source} initialLens={preferredLens} preview={{onKeep:keepPreview,onDiscard:discardPreview}}
+      graph={previewMap.source} initialLens={preferredLens} preview={{onKeep:keepPreview,onDiscard:discardPreview,edits:previewMap.edits}}
       onBack={discardPreview} onImport={()=>{}} onAdvanced={()=>{}}/>
   </div>;
 

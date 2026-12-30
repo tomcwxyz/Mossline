@@ -7,7 +7,7 @@ import {
   applyEdits, findMatches, type MatchReport, toKumuWorkbook,
   graphWithAnnotations, isRecorded, parseAnnotationLayer, placedCoordinates, projectAtlas,
   type AtlasAnnotationLayer, type AtlasFilters, type AtlasLens, type ConnectionTrail,
-  type GraphDocument, type GraphEdge, type EditLayer, type NodeType, markStyleOf, stepRecords, type Story, type StoryMark, type StoryView
+  type GraphDocument, type GraphEdge, type EditLayer, type NodeType, followMerged, markStyleOf, stepRecords, type Story, type StoryMark, type StoryView
 } from "@mossline/graph-core";
 import { useStories } from "../hooks/useStories";
 import type { StoryPin } from "./atlas/MarkLayer";
@@ -60,7 +60,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   /** A published copy: its address, and whether it's embedded in another site. */
   published?: { slug: string; embedded: boolean };
   /** This is a session-only, editable map. Keeping persists source and undoable edits together. */
-  preview?: {onKeep:(source:GraphDocument,edits:EditLayer)=>Promise<true|string>;onDiscard:()=>void};
+  preview?: {onKeep:(source:GraphDocument,edits:EditLayer)=>Promise<true|string>;onDiscard:()=>void;/** Changes it opens with. */edits?:EditLayer};
 }) {
   // ---- Complete source (funding datasets live in IndexedDB) -------------------
   const [fullSource, setFullSource] = useState<GraphDocument | null>(null);
@@ -83,10 +83,12 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   const sourceGraph = fullSource ?? imported;
   const graphKey = useMemo(() => graphFingerprint(sourceGraph), [sourceGraph]);
   // ---- Changes made here sit beside the imported records ---------------------
-  const edits = useMapEdits(readOnly ? undefined : mapId, !readOnly, shared, !!preview);
+  const edits = useMapEdits(readOnly ? undefined : mapId, !readOnly, shared, !!preview, preview?.edits);
   const viewOnly = readOnly || shared?.role === "viewer";
   const editedMap = useMemo(() => applyEdits(sourceGraph, edits.layer), [sourceGraph, edits.layer]);
   const workingGraph = editedMap.graph;
+  /** The record this one has been combined into, or itself. */
+  const mergedInto = editedMap.merged;
 
   // ---- Reviewer confirmations: a separate, dataset-bound annotation layer -----
   const [annotations, setAnnotations] = useState<AtlasAnnotationLayer>(() => emptyAnnotationLayer(graphKey));
@@ -199,6 +201,11 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
     const t = params.get("type"); if (t && t in TYPE_PLURAL) setType(t as NodeType);
     setUrlReady(true);
   }, []);
+  // A link, or a choice made before, can name a record that has since been combined.
+  useEffect(() => {
+    setSelectedId(id => id && mergedInto.get(id) || id);
+    setFunderId(id => mergedInto.get(id) ?? id);
+  }, [mergedInto, selectedId, funderId]);
   useEffect(() => {
     if (!urlReady) return;
     const url = new URL(window.location.href);
@@ -353,7 +360,9 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   const storyStore = useStories({ storeKey: storyKey, sharedId: preview?undefined:shared?.id, readOnly:readOnly||!!preview, published: publishedStory,
     active: storyMode !== null, onNotice: setNotice });
   const { stories, change: changeStory, flush: flushStory } = storyStore;
-  const story = stories.find(s => s.id === storyId) ?? null;
+  /** The story as its author wrote it, which is what gets edited, and as it reads with combined records followed. */
+  const writtenStory = stories.find(s => s.id === storyId) ?? null;
+  const story = useMemo(() => writtenStory && followMerged(writtenStory, mergedInto), [writtenStory, mergedInto]);
   const step = story && storyMode ? story.steps[Math.min(stepIndex, story.steps.length - 1)] ?? null : null;
   const captureView = (): StoryView => ({ lens,
     ...(selectedId ? { record: selectedId } : {}), ...(search ? { q: search.slice(0, 200) } : {}), ...(theme ? { theme } : {}),
@@ -375,14 +384,14 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   useEffect(() => {
     if (!markPick || !story || !step || markPick.kind === "ring" || markPick.targets.length < MARK_NEEDS[markPick.kind]) return;
     const pick = markPick;
-    changeStory({ ...story, steps: story.steps.map(s => s.id !== step.id ? s : pick.kind === "pin"
+    changeStory({ ...writtenStory!, steps: writtenStory!.steps.map(s => s.id !== step.id ? s : pick.kind === "pin"
       ? { ...s, media: s.media.map(m => m.id === pick.mediaId && m.kind === "image" ? { ...m, record: pick.targets[0] } : m) }
       : { ...s, marks: [...s.marks, makeMark({ ...pick, kind: pick.kind }, s)] }) });
     setMarkPick(null);
-  }, [markPick, story, step, changeStory]);
+  }, [markPick, story, writtenStory, step, changeStory]);
   const finishRing = () => {
     if (markPick?.kind === "ring" && markPick.targets.length && story && step)
-      changeStory({ ...story, steps: story.steps.map(s => s.id === step.id ? { ...s, marks: [...s.marks, makeMark({ ...markPick, kind: "ring" }, s)] } : s) });
+      changeStory({ ...writtenStory!, steps: writtenStory!.steps.map(s => s.id === step.id ? { ...s, marks: [...s.marks, makeMark({ ...markPick, kind: "ring" }, s)] } : s) });
     setMarkPick(null);
   };
   useEffect(() => { if (storyMode !== "edit") setMarkPick(null); }, [storyMode, stepIndex]);
@@ -576,6 +585,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
   const fileStem = (imported.title || "mossline-map").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 60) || "mossline-map";
   /** A record's name, even when it has since been removed or never arrived. */
   const labelOf = (id: string) => {
+    id = mergedInto.get(id) ?? id;
     const now = workingGraph.nodes.find(n => n.id === id) ?? sourceGraph.nodes.find(n => n.id === id);
     if (now) return now.label;
     for (const e of edits.layer.entries) {
@@ -903,7 +913,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
               <p className="ml-small">Select a record to change it or link it. Your files are never changed.</p>
             </>}
           </aside>}
-          {storyMode === "edit" && !readOnly && <StoryEditor stories={stories} story={story} graph={workingGraph} stepIndex={stepIndex}
+          {storyMode === "edit" && !readOnly && <StoryEditor stories={stories} story={writtenStory} shown={story} graph={workingGraph} stepIndex={stepIndex}
             labelOf={labelOf} captureView={captureView} picking={markPick} onPick={setMarkPick} onStep={setStepIndex} onChange={changeStory}
             canWrite={storyStore.canWrite} shared={storyStore.shared} local={storyStore.local} onMoveLocal={() => void storyStore.moveLocal()}
             onCreate={title => { const s = storyStore.create(title); setStoryId(s.id); setStepIndex(0); }}
@@ -942,7 +952,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
 
           {shareOpen && !readOnly && <ShareMapCard graph={sourceGraph} mapId={mapId} shared={shared} account={accountState}
             status={edits.status} onLinked={link => onSharedChange?.(link)} onClose={() => setShareOpen(false)}/>}
-          {publishOpen && <PublishCard graph={result.graph} whole={workingGraph} stories={stories.filter(s => s.steps.length)}
+          {publishOpen && <PublishCard graph={result.graph} whole={workingGraph} stories={stories.filter(s => s.steps.length).map(s => followMerged(s, mergedInto))}
             initialStory={storyMode ? storyId ?? "" : ""} title={imported.title} mapId={mapId} onClose={() => setPublishOpen(false)}/>}
           {shared && edits.remoteSource > shared.sourceVersion && <div className="ml-banner ml-pick-banner" role="status">
             Someone has added data to this map.

@@ -637,30 +637,3 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     nodes: [...nodes.values()], edges: [...edges.values()] });
   return { graph, tables: reports, joins, sameName, totals: { newRecords, filledIn, newLinks, alreadyPresent } };
 }
-
-/** Merge two records a person has confirmed are the same organisation. */
-export function mergeRecords(graph: GraphDocument, keepId: string, dropId: string): GraphDocument {
-  const keep = graph.nodes.find(n => n.id === keepId), drop = graph.nodes.find(n => n.id === dropId);
-  if (!keep || !drop || keepId === dropId) return graph;
-  // Where both records have a value the kept one is shown, so the other row's own values travel on its receipt.
-  const own = Object.fromEntries(Object.entries(drop.properties ?? {}).flatMap(([k, v]) => typeof v === "string" ? [[k, v]] : []));
-  const dropped = (drop.receipts ?? (drop.origin ? [drop.origin] : [])).map((r, i) => i === 0 && !r.fields && Object.keys(own).length ? { ...r, fields: own } : r);
-  const merged: GraphNode = { ...keep, tags: [...new Set([...keep.tags, ...drop.tags])],
-    identifiers: [...new Set([...(keep.identifiers ?? []), ...(drop.identifiers ?? [])])],
-    receipts: [...(keep.receipts ?? (keep.origin ? [keep.origin] : [])), ...dropped],
-    description: keep.description ?? drop.description, region: keep.region ?? drop.region,
-    properties: { ...(drop.properties ?? {}), ...(keep.properties ?? {}),
-      "Merged by you": [keep.properties?.["Merged by you"], drop.label + " (same name, confirmed on " + new Date().toISOString().slice(0, 10) + ")"].filter(Boolean).join("; ") } };
-  if (!merged.identifiers?.length) delete merged.identifiers;
-  const seen = new Set<string>();
-  const edges = graph.edges.map(e => ({ ...e, source: e.source === dropId ? keepId : e.source, target: e.target === dropId ? keepId : e.target }))
-    .filter(e => { if (seen.has(e.id)) return false; seen.add(e.id); return true; });
-  const nodes = graph.nodes.filter(n => n.id !== dropId).map(n => {
-    if (n.id === keepId) return merged;
-    const p = n.properties;
-    if (p && (p.funderId === dropId || p.recipientId === dropId))
-      return { ...n, properties: { ...p, ...(p.funderId === dropId ? { funderId: keepId } : {}), ...(p.recipientId === dropId ? { recipientId: keepId } : {}) } };
-    return n;
-  });
-  return parseGraphDocument({ ...graph, nodes, edges });
-}

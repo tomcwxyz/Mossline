@@ -5,6 +5,7 @@ import { addPending, editSchema, editLayerSchema, emptyEdits, emptyShared, merge
   toggleShared, type Edit, type EditLayer, type SharedEdits } from "@mossline/graph-core";
 import { sharedMaps, SharedMapError } from "../lib/shared-maps-client";
 import type { SharedLink } from "../lib/map-library";
+import { EDITOR_KEY, EDITS_KEY as KEY, SHARED_EDITS_KEY as SHARED_KEY } from "../lib/map-edits-store";
 
 /**
  * The changes made to one map, kept apart from its imported records.
@@ -16,15 +17,13 @@ import type { SharedLink } from "../lib/map-library";
  * straight away, and everyone else's arrive every few seconds. A copy stays
  * here, so the map still opens offline and catches up later.
  */
-const KEY = "mossline:edits:v1:";
-const SHARED_KEY = "mossline:shared-edits:v1:";
-const EDITOR_KEY = "mossline:editor-name";
 const POLL_MS = 10_000;
 
 export type SyncStatus = { state: "local" } | { state: "syncing" } | { state: "synced"; at: number } | { state: "offline"; message: string };
 
 export function useMapEdits(mapId: string | undefined, enabled = true, shared?: SharedLink,
-  /** Preview edits must never write to local storage or shared servers. */ ephemeral = false) {
+  /** Preview edits must never write to local storage or shared servers. */ ephemeral = false,
+  /** Changes an unsaved preview opens with, such as records combined while adding data. */ opening?: EditLayer) {
   const sharedId = enabled && !ephemeral ? shared?.id : undefined;
   const key = sharedId ? SHARED_KEY + sharedId : KEY + (mapId ?? "unsaved");
   const [layer, setLayer] = useState<EditLayer>(emptyEdits);
@@ -35,12 +34,13 @@ export function useMapEdits(mapId: string | undefined, enabled = true, shared?: 
   /** The imported records' version on the server: newer than this browser's means someone added data. */
   const [remoteSource, setRemoteSource] = useState(0);
   const [editor, setEditorState] = useState("");
+  const openingRef = useRef(opening);
   const syncRef = useRef(sync);
   const busy = useRef(false);
 
   useEffect(() => {
     if (!enabled || ephemeral) {
-      setLayer(emptyEdits()); setStatus({ state: "local" }); setReady(true);
+      setLayer(ephemeral && openingRef.current || emptyEdits()); setStatus({ state: "local" }); setReady(true);
       setEditorState(""); return;
     }
     if (sharedId) {

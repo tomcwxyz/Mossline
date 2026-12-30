@@ -61,6 +61,30 @@ export const newRecordId = () => newId("you:");
 export function makeEdit(op: EditOp, by: string, note?: string, at = new Date().toISOString()): Edit {
   return { id: newId("edit:"), at, by: by.trim() || "you", ...(note?.trim() ? { note: note.trim() } : {}), op };
 }
+/**
+ * The changes that combine pairs a person ticked. Pairs that overlap become
+ * one change, keeping the first record named.
+ */
+export function mergePairs(pairs: readonly (readonly [string, string])[], labelOf: (id: string) => string, by: string, note?: string): Edit[] {
+  const parent = new Map<string, string>();
+  const top = (id: string): string => { while (parent.has(id)) id = parent.get(id)!; return id; };
+  for (const [a, b] of pairs) { const x = top(a), y = top(b); if (x !== y) parent.set(y, x); }
+  const groups = new Map<string, string[]>();
+  for (const id of parent.keys()) groups.set(top(id), [...(groups.get(top(id)) ?? []), id]);
+  return [...groups].flatMap(([keep, all]) => Array.from({ length: Math.ceil(all.length / 50) }, (_, i) => {
+    const drop = all.slice(i * 50, i * 50 + 50);
+    return makeEdit({ kind: "merge-nodes", keep, drop, labels: [keep, ...drop].map(labelOf) }, by, note);
+  }));
+}
+/** Pairs a person hasn't answered yet, once each, given what they have already combined or kept apart. */
+export function unansweredPairs<T extends { a: string; b: string }>(pairs: readonly T[], answers: Pick<EditedMap, "merged" | "apart">): T[] {
+  const key = (a: string, b: string) => a < b ? a + "\u0000" + b : b + "\u0000" + a;
+  const seen = new Set(answers.apart.map(([a, b]) => key(a, b)));
+  return pairs.filter(p => {
+    const a = answers.merged.get(p.a) ?? p.a, b = answers.merged.get(p.b) ?? p.b, k = key(a, b);
+    return a !== b && !seen.has(k) && !!seen.add(k);
+  });
+}
 /** Add a change to the end of the list. */
 export function recordEdit(layer: EditLayer, edit: Edit): EditLayer {
   return { ...layer, entries: [...layer.entries, edit] };
@@ -74,7 +98,7 @@ export function editReceipt(edit: Edit): SourceOrigin {
   return { system: "edit", recordId: edit.id,
     fields: { by: edit.by, at: edit.at, ...(edit.note ? { note: edit.note } : {}),
       change: edit.op.kind === "update-node" || edit.op.kind === "update-edge"
-        ? Object.keys(edit.op.set).join(", ") : edit.op.kind.replace("-", " ") } };
+        ? Object.keys(edit.op.set).join(", ") : edit.op.kind === "merge-nodes" ? "combined records" : edit.op.kind.replace("-", " ") } };
 }
 export const isEdited = (o: SourceOrigin | undefined) => o?.system === "edit";
 
@@ -219,6 +243,8 @@ export function applyEdits(base: GraphDocument, layer: EditLayer): EditedMap {
     return Object.keys(moved).length ? { ...n, properties: { ...p, ...moved } } : n;
   });
   const apart = separate.flatMap(ids => ids.flatMap((a, i) => ids.slice(i + 1).map(b => [now(a), now(b)] as [string, string]))).filter(([a, b]) => a !== b);
+  // One look-up is enough, even for a record combined into one that was itself combined later.
+  for (const id of merged.keys()) merged.set(id, now(id));
   return { graph: parseGraphDocument({ ...base, nodes: live, edges: list }), stale, removed, merged, apart };
 }
 
