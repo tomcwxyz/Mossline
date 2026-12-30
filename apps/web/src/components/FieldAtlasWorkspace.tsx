@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   collaborationGraph, confirmInferredRelationship, defaultGrouping, emptyAnnotationLayer, fundingFlows, grantsAsLinks, graphFingerprint,
   groupRecords, groupingOptions, type GroupingKind, connectionTypes, edgePolarity, feedbackLoops, loopLabels,
-  applyEdits, toKumuWorkbook,
+  applyEdits, findMatches, type MatchReport, toKumuWorkbook,
   graphWithAnnotations, isRecorded, parseAnnotationLayer, placedCoordinates, projectAtlas,
   type AtlasAnnotationLayer, type AtlasFilters, type AtlasLens, type ConnectionTrail,
   type GraphDocument, type GraphEdge, type EditLayer, type NodeType, markStyleOf, stepRecords, type Story, type StoryMark, type StoryView
@@ -27,6 +27,7 @@ import { ThemeOverlap } from "./atlas/ThemeOverlap";
 import { TimeStrip, TimelineLens, type YearRange } from "./atlas/TimeLens";
 import { RecordPanel, TypeMark } from "./atlas/RecordPanel";
 import { MossyFindings } from "./MossyFindings";
+import { TidyUp } from "./atlas/TidyUp";
 import { PublishCard } from "./atlas/PublishCard";
 import { ShareMapCard } from "./atlas/ShareMapCard";
 import type { SharedLink } from "../lib/map-library";
@@ -555,6 +556,17 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
     return {...workingGraph,nodes:workingGraph.nodes.filter(n=>visible.has(n.id)),
       edges:workingGraph.edges.filter(e=>visible.has(e.source)&&visible.has(e.target))};
   },[workingGraph,result.graph.nodes]);
+  // ---- Names that may be one thing recorded twice: asked about, never joined ---
+  const [tidyOpen, setTidyOpen] = useState(false);
+  const [matches, setMatches] = useState<{ of: typeof editedMap; report: MatchReport } | null>(null);
+  // A very large map is only looked through when someone asks.
+  const lookForMatches = !viewOnly && !storyMode && (tidyOpen || workingGraph.nodes.length <= 5000);
+  useEffect(() => {
+    if (!lookForMatches) return;
+    // After the map has drawn, so opening it never waits for this.
+    const timer = window.setTimeout(() => setMatches({ of: editedMap, report: findMatches(editedMap.graph, editedMap.apart) }), 50);
+    return () => window.clearTimeout(timer);
+  }, [lookForMatches, editedMap]);
   const latestEdit=[...edits.layer.entries].reverse().find(e=>!e.undone);
   const download = (name: string, data: BlobPart, type: string) => {
     const url = URL.createObjectURL(new Blob([data], { type }));
@@ -958,7 +970,10 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
       <aside className="ml-inspector" aria-label="Selected record">
         {selected && <button type="button" className="ml-inspector-close" onClick={() => setSelectedId(null)}
           aria-label="Clear selection">×</button>}
-        {!selected && !readOnly && !reading ? <MossyFindings graph={graph} onPick={setSelectedId}
+        {!selected && editing && !reading && tidyOpen ? <TidyUp graph={workingGraph} report={matches?.report ?? null} editor={editing.editor}
+          onAdd={editing.add} onUndo={ids => edits.undo(ids, true)} onClose={() => setTidyOpen(false)}/> :
+        !selected && !readOnly && !reading ? <MossyFindings graph={graph} onPick={setSelectedId}
+          toCheck={!editing ? undefined : lookForMatches ? matches?.report.groups.length ?? 0 : null} onTidy={() => setTidyOpen(true)}
           onLens={setLens} onBrowse={()=>{setDataTab("records");setDataOpen(true);}}/> :
         <RecordPanel source={graph} view={result.graph} node={selected} flows={flowsAll} leads={leads} editing={editing}
           totalRecords={graph.nodes.length} totalRecorded={recordedTotal}

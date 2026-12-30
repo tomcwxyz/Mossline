@@ -1401,6 +1401,27 @@ button.ml-shared-badge:hover { border-color: var(--ml-ink); }
 .ml-findings h2 {font:500 28px/1.15 var(--ml-serif);margin:0;}
 .ml-findings-recommend {background:var(--ml-sea);padding:14px;border-radius:8px;display:grid;gap:8px;}
 .ml-findings-recommend button {text-align:left;background:none;border:0;color:var(--ml-ink);font-weight:600;padding:0;cursor:pointer;}
+.ml-findings-tidy {border:1px dashed var(--ml-border-pencil);border-radius:8px;padding:14px;display:grid;gap:6px;}
+.ml-findings-tidy h3 {font-size:14px;margin:0;}
+.ml-findings-tidy p {font-size:13px;line-height:1.5;color:var(--ml-muted);margin:0;}
+.ml-findings-tidy button {justify-self:start;border:0;background:none;color:var(--ml-link);padding:4px 0;font-weight:600;cursor:pointer;font-size:13px;}
+.ml-tidy {display:grid;gap:14px;grid-template-columns:minmax(0,1fr);}
+.ml-tidy h2 {font:500 28px/1.15 var(--ml-serif);margin:0;scroll-margin-top:230px;}
+.ml-tidy > p {line-height:1.5;margin:0;}
+.ml-tidy-back {justify-self:start;}
+.ml-tidy-said {margin:0;padding:10px 12px;background:var(--ml-sea);border-radius:8px;font-size:13px;}
+.ml-tidy-list,.ml-tidy-card ul {list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);}
+.ml-tidy-card {margin:0;min-width:0;border:1px dashed var(--ml-border-pencil);border-radius:8px;padding:14px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);}
+.ml-tidy-card li label {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;cursor:pointer;}
+.ml-tidy-card input {width:16px;height:16px;margin-top:3px;accent-color:var(--ml-moss);}
+.ml-tidy-card li span {display:grid;gap:3px;}
+.ml-tidy-card strong {font-size:14px;overflow-wrap:anywhere;}
+.ml-tidy-card small {font-size:12px;line-height:1.45;color:var(--ml-muted);overflow-wrap:anywhere;}
+.ml-tidy-card small svg {margin-right:5px;}
+.ml-tidy-card .ml-tidy-why {color:var(--ml-ink);}
+.ml-tidy-name {display:grid;gap:4px;font-size:12px;}
+.ml-tidy-name select {width:100%;min-height:36px;border:1px solid var(--ml-border);border-radius:6px;background:var(--ml-raised);color:var(--ml-ink);padding:0 8px;font:inherit;}
+.ml-tidy-actions {display:flex;flex-wrap:wrap;gap:8px;}
 .ml-findings-list {list-style:none;margin:0;padding:0;display:grid;gap:16px;}
 .ml-findings-list > li {border-bottom:1px solid var(--ml-border);display:grid;gap:6px;padding-bottom:14px;}
 .ml-findings-list strong {font-size:14px;}

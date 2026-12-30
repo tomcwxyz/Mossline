@@ -177,3 +177,46 @@ test("yearly figures are drawn in the record panel, with gaps left as gaps",asyn
   await page.keyboard.type("Low income");
   await expect(figures.getByRole("listitem")).toHaveCount(2);
 });
+
+test("look-alike names are asked about, combined, undone and remembered",async({page})=>{
+  await review(page,"partners.csv",Buffer.from("Organisation,Town\nMill Shed,Leeds\nMill Shed Ltd,Leeds\nMill Shed Trust,York\nAllendale Larder,Hexham\nAlendale Larder,Hexham\nTide House,Hull\n"));
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await expect(page.getByRole("region",{name:"Unsaved map preview"})).toBeVisible();
+  const panel=page.locator(".ml-inspector");
+  await expect(panel).toContainText("2 sets of names may be the same thing");
+  await panel.getByRole("button",{name:/Check them/}).click();
+  await expect(panel.getByRole("heading",{name:"Are these the same?"})).toBeFocused();
+  const scan=()=>new AxeBuilder({page}).include(".ml-inspector").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect((await scan()).violations.map(v=>v.id)).toEqual([]);
+
+  const mill=panel.getByRole("group",{name:/Mill Shed/});
+  await expect(mill.getByRole("checkbox")).toHaveCount(3);
+  await expect(mill).toContainText("Same name apart from “Trust”");
+  await expect(mill).toContainText("Town: York");
+  // Two of the three are the same; the third is answered as different at the same time.
+  await mill.getByRole("checkbox",{name:/Mill Shed Trust/}).uncheck();
+  await mill.getByLabel("Keep the name").selectOption("Mill Shed Ltd");
+  await mill.getByRole("button",{name:"Combine the 2 ticked"}).click();
+  await expect(panel.getByRole("status")).toContainText("Combined 2 records as “Mill Shed Ltd”");
+  await expect(mill).toHaveCount(0);
+  await expect(panel).toContainText("1 to check");
+  await panel.getByRole("button",{name:"Undo"}).click();
+  await expect(mill.getByRole("checkbox")).toHaveCount(3);
+  await mill.getByRole("checkbox",{name:/Mill Shed Trust/}).uncheck();
+  await mill.getByRole("button",{name:"Combine the 2 ticked"}).click();
+  await panel.getByRole("group",{name:/Allendale/}).getByRole("button",{name:"Different, keep apart"}).click();
+  await expect(panel).toContainText("Nothing left to check");
+  expect((await scan()).violations.map(v=>v.id)).toEqual([]);
+
+  // Kept with the map, and still answered after reopening it.
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  await expect(page.getByRole("region",{name:"Unsaved map preview"})).toHaveCount(0);
+  await page.locator(".ml-data-toggle").click();
+  await expect(page.getByRole("region",{name:"Records table"}).locator("tbody tr")).toHaveCount(5);
+  await page.getByRole("button",{name:"Close data table"}).click();
+  await page.getByRole("button",{name:/^Edit · 3/}).click();
+  await page.getByRole("group",{name:"Editing"}).getByRole("button",{name:/Changes/}).click();
+  await expect(page.locator(".ml-edit-changes")).toContainText("Combined “Mill Shed");
+  await expect(page.locator(".ml-edit-changes")).toContainText("Kept apart “A");
+  await expect(panel).not.toContainText("may be the same thing");
+});

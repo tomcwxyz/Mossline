@@ -29,7 +29,11 @@ const opSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("remove-node"), id: z.string(), label: z.string() }),
   z.object({ kind: z.literal("add-edge"), edge: graphEdgeSchema }),
   z.object({ kind: z.literal("update-edge"), id: z.string(), set: edgeFields, was: edgeFields }),
-  z.object({ kind: z.literal("remove-edge"), id: z.string(), label: z.string() })
+  z.object({ kind: z.literal("remove-edge"), id: z.string(), label: z.string() }),
+  /** Several records a person says are one. `labels` are the names at the time, the kept one first. */
+  z.object({ kind: z.literal("merge-nodes"), keep: z.string(), drop: z.array(z.string()).min(1).max(50), labels: z.array(z.string()).max(51) }),
+  /** Records a person says are different, so they are not asked again. */
+  z.object({ kind: z.literal("keep-apart"), ids: z.array(z.string()).min(2).max(50), labels: z.array(z.string()).max(50) })
 ]);
 export const editSchema = z.object({
   id: z.string().min(1), at: z.string(), by: z.string().max(80), note: z.string().max(1000).optional(),
@@ -135,13 +139,33 @@ export interface EditedMap {
   stale: Edit[];
   /** Records and links someone removed here, with the change that removed them. */
   removed: Map<string, Edit>;
+  /** Records combined into another, and the record they became. */
+  merged: Map<string, string>;
+  /** Pairs a person has said are different. */
+  apart: [string, string][];
+}
+
+/** One record with everything both say. Where they disagree the kept one shows, and the other's values stay on its receipt. */
+function combined(keep: GraphNode, drop: GraphNode): GraphNode {
+  const own = Object.fromEntries(Object.entries(drop.properties ?? {}).flatMap(([k, v]) => typeof v === "string" ? [[k, v]] : []));
+  const dropped = (drop.receipts ?? (drop.origin ? [drop.origin] : []))
+    .map((r, i) => i === 0 && !r.fields && Object.keys(own).length ? { ...r, fields: own } : r);
+  const next: GraphNode = { ...keep, tags: [...new Set([...keep.tags, ...drop.tags])],
+    receipts: [...(keep.receipts ?? (keep.origin ? [keep.origin] : [])), ...dropped],
+    properties: { ...(drop.properties ?? {}), ...(keep.properties ?? {}) } };
+  const identifiers = [...new Set([...(keep.identifiers ?? []), ...(drop.identifiers ?? [])])];
+  if (identifiers.length) next.identifiers = identifiers;
+  if (!next.description && drop.description) next.description = drop.description;
+  if (!next.region && drop.region) next.region = drop.region;
+  return next;
 }
 
 /** The map as imported, with every live change applied in order. */
 export function applyEdits(base: GraphDocument, layer: EditLayer): EditedMap {
   const nodes = new Map(base.nodes.map(n => [n.id, n]));
   const edges = new Map(base.edges.map(e => [e.id, e]));
-  const stale: Edit[] = [], removed = new Map<string, Edit>();
+  const stale: Edit[] = [], removed = new Map<string, Edit>(), merged = new Map<string, string>(), separate: string[][] = [];
+  const now = (id: string) => { while (merged.has(id)) id = merged.get(id)!; return id; };
   const receipt = <T extends { receipts?: SourceOrigin[]; origin?: SourceOrigin }>(item: T, edit: Edit): T =>
     ({ ...item, receipts: [...(item.receipts ?? (item.origin ? [item.origin] : [])), editReceipt(edit)] });
   for (const edit of layer.entries) {
@@ -165,19 +189,37 @@ export function applyEdits(base: GraphDocument, layer: EditLayer): EditedMap {
       if (!e) { stale.push(edit); continue; }
       edges.set(op.id, { ...edgeWith(e, op.set), origin: e.origin, properties: { ...edgeWith(e, op.set).properties,
         "Changed here": [e.properties?.["Changed here"], edit.by + " · " + edit.at.slice(0, 10) + " · " + Object.keys(op.set).join(", ")].filter(Boolean).join("; ") } });
+    } else if (op.kind === "merge-nodes") {
+      const keepId = now(op.keep);
+      let keep = nodes.get(keepId);
+      const drops = [...new Set(op.drop.map(now))].filter(id => id !== keepId && nodes.has(id));
+      if (!keep || !drops.length) { stale.push(edit); continue; }
+      for (const id of drops) { keep = combined(keep, nodes.get(id)!); nodes.delete(id); merged.set(id, keepId); }
+      nodes.set(keepId, receipt(keep, edit));
+    } else if (op.kind === "keep-apart") {
+      separate.push(op.ids);
     } else {
       if (!edges.delete(op.id)) { stale.push(edit); continue; }
       removed.set(op.id, edit);
     }
   }
   // A link whose record was removed goes with it; a link added to a missing record waits, unapplied.
-  const list = [...edges.values()].filter(e => {
+  const list = [...edges.values()].map(e => !merged.size ? e : { ...e, source: now(e.source), target: now(e.target),
+    ...(e.evidenceNodeIds ? { evidenceNodeIds: [...new Set(e.evidenceNodeIds.map(now))] } : {}) }).filter(e => {
     if (nodes.has(e.source) && nodes.has(e.target)) return true;
     const added = layer.entries.find(x => !x.undone && x.op.kind === "add-edge" && x.op.edge.id === e.id);
     if (added && !stale.includes(added)) stale.push(added);
     return false;
   });
-  return { graph: parseGraphDocument({ ...base, nodes: [...nodes.values()], edges: list }), stale, removed };
+  // Grants name their funder and recipient by ID as well as by link.
+  const live = [...nodes.values()].map(n => {
+    const p = n.properties;
+    if (!merged.size || !p) return n;
+    const moved = Object.fromEntries((["funderId", "recipientId"] as const).flatMap(k => typeof p[k] === "string" && merged.has(p[k] as string) ? [[k, now(p[k] as string)]] : []));
+    return Object.keys(moved).length ? { ...n, properties: { ...p, ...moved } } : n;
+  });
+  const apart = separate.flatMap(ids => ids.flatMap((a, i) => ids.slice(i + 1).map(b => [now(a), now(b)] as [string, string]))).filter(([a, b]) => a !== b);
+  return { graph: parseGraphDocument({ ...base, nodes: live, edges: list }), stale, removed, merged, apart };
 }
 
 /** What a change says, in a line, for the history list. */
@@ -191,6 +233,8 @@ export function describeEdit(edit: Edit, label: (id: string) => string): string 
       (edgePolarity(op.edge) ? " " + (edgePolarity(op.edge) === "+" ? "+" : "−") : "") + ")";
     case "update-edge": return "Changed " + Object.keys(op.set).join(", ") + " of a link";
     case "remove-edge": return "Removed the link " + op.label;
+    case "merge-nodes": return "Combined " + op.labels.map(l => "“" + l + "”").join(" and ") + " as one record";
+    case "keep-apart": return "Kept apart " + op.labels.map(l => "“" + l + "”").join(" and ");
   }
 }
 const arrow = (d: GraphEdge["direction"]) => d === "undirected" ? "—" : d === "mutual" ? "↔" : "→";

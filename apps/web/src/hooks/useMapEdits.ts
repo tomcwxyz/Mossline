@@ -126,9 +126,11 @@ export function useMapEdits(mapId: string | undefined, enabled = true, shared?: 
     }
     return saveLocal(edits.reduce(recordEdit, layer));
   }, [enabled, ready, sharedId, keep, flush, saveLocal, layer]);
-  const undo = useCallback((id: string, undone = true) => {
-    if (sharedId) { keep(toggleShared(syncRef.current, id, undone)); void flush(); return true; }
-    return saveLocal(setUndone(layer, id, undone));
+  /** Several changes made by one answer are undone together, in one save. */
+  const undo = useCallback((id: string | string[], undone = true) => {
+    const ids = Array.isArray(id) ? id : [id];
+    if (sharedId) { keep(ids.reduce((s, x) => toggleShared(s, x, undone), syncRef.current)); void flush(); return true; }
+    return saveLocal(ids.reduce((l, x) => setUndone(l, x, undone), layer));
   }, [sharedId, keep, flush, saveLocal, layer]);
   /** Restoring a backup: on a shared map its changes are added for everyone, never replacing theirs. */
   const replace = useCallback((next: EditLayer) => {
