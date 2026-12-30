@@ -1,0 +1,28 @@
+TABLE ditto-marks.tsv
+Headings, row 1: Name | Town | Helps with
+Read as: List of records. Each row is one record named in “Name”.
+Same as the row above: Town, 2
+Same as the row above: Helps with, 1
+Rows: 4, used 4
+
+RECORDS
+Amara Okafor (other), from row 2
+    Name: Amara Okafor
+    Town: Northmoor
+    Helps with: Cooking
+Jo Pell (other), from row 3 (Town from above)
+    Name: Jo Pell
+    Town: Northmoor
+    Helps with: Driving
+Sam Idris (other), from row 4 (Town from above)
+    Name: Sam Idris
+    Town: Northmoor
+    Helps with: Cooking
+Lee Marsh (other), from row 5 (Helps with from above)
+    Name: Lee Marsh
+    Town: Eastfold
+    Helps with: Cooking
+
+LINKS
+
+ARE THESE THE SAME?

@@ -1,0 +1,26 @@
+TABLE who-reports-to-whom.csv
+Headings, row 1: Person | Job title | Reports to | Team
+Read as: List of records. Each row is one record named in “Person”. It is connected to the names in “Reports to”.
+Rows: 3, used 3
+
+RECORDS
+Amara Okafor (other), from row 2, row 3
+    Person: Amara Okafor
+    Job title: Director
+    Team: Leadership
+Jo Pell (other), from row 3, row 4
+    Person: Jo Pell
+    Job title: Programme Manager
+    Reports to: Amara Okafor
+    Team: Programmes
+Sam Idris (other), from row 4
+    Person: Sam Idris
+    Job title: Programme Officer
+    Reports to: Jo Pell
+    Team: Programmes
+
+LINKS
+Jo Pell > reports to > Amara Okafor
+Sam Idris > reports to > Jo Pell
+
+ARE THESE THE SAME?

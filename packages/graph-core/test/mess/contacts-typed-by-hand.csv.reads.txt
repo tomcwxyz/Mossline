@@ -1,0 +1,63 @@
+TABLE contacts-typed-by-hand.csv
+Headings, row 1: Org Name | Main Contact | Email address | Borough | Areas of work | Last contacted | Staff | Partner organisations
+Read as: List of records. Each row is one record named in “Org Name”. It is connected to the names in “Partner organisations”.
+Rows: 5, used 5
+Kept apart: Riverside Food Hub, 2
+
+RECORDS
+Riverside Food Hub (organisation) #Food #Youth, from row 2
+    Org Name: Riverside Food Hub
+    Main Contact: Amara Okafor
+    Email address: amara@example.org
+    Borough: Hackney
+    Areas of work: Food, Youth
+    Last contacted: 12/03/2025
+    Staff: 14
+    Partner organisations: Green Lanes Trust; Hackney Wellbeing Network
+Green Lanes Trust (organisation) #Environment #Food, from row 4, row 2
+    Org Name: Green Lanes Trust
+    Main Contact: Jo Pell
+    Email address: jo@example.org
+    Borough: Haringey
+    Areas of work: Environment, Food
+    Last contacted: March 2025
+    Staff: 6
+Hackney Wellbeing Network (organisation) #Health, from row 5, row 2
+    Org Name: Hackney Wellbeing Network
+    Main Contact: Sam Idris
+    Email address: sam@example.org
+    Borough: Hackney
+    Areas of work: Health
+    Last contacted: n/a
+    Staff: 22
+    Partner organisations: Riverside Food Hub, Eastway Youth Project
+Riverside food hub (organisation) #Food, from row 3
+    Org Name: Riverside food hub
+    Main Contact: A. Okafor
+    Borough: hackney
+    Areas of work: Food
+    Last contacted: 2025-04-01
+    Staff: 14
+    Partner organisations: Green Lanes Trust
+Riverside Food Hub (organisation), from row 5
+Eastway Youth Project (organisation) #Youth #Sport, from row 6, row 5
+    Org Name: Eastway Youth Project
+    Main Contact: TBC
+    Borough: LB Hackney
+    Areas of work: Youth,Sport
+    Last contacted: 01/02/25
+    Staff: ~8
+    Partner organisations: Hackney Wellbeing Netwrok
+Hackney Wellbeing Netwrok (organisation), from row 6
+
+LINKS
+Riverside Food Hub > partner organisations > Green Lanes Trust
+Riverside Food Hub > partner organisations > Hackney Wellbeing Network
+Riverside food hub > partner organisations > Green Lanes Trust
+Hackney Wellbeing Network > partner organisations > Riverside Food Hub
+Hackney Wellbeing Network > partner organisations > Eastway Youth Project
+Eastway Youth Project > partner organisations > Hackney Wellbeing Netwrok
+
+ARE THESE THE SAME?
+Riverside Food Hub / Riverside food hub / Riverside Food Hub
+Hackney Wellbeing Network / Hackney Wellbeing Netwrok

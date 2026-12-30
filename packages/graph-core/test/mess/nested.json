@@ -1,0 +1,6 @@
+{ "exported": "2025-03-01",
+  "groups": [
+    { "name": "Mill Shed", "where": { "town": "Northmoor", "postcode": "ZZ1 1AA" }, "themes": ["Food", "Repair"] },
+    { "name": "Tide House", "where": { "town": "Eastfold" }, "themes": ["Music"], "lead": null },
+    { "name": "tide house", "themes": [] }
+  ] }

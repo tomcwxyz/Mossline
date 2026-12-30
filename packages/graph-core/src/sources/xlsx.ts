@@ -36,10 +36,10 @@ export function readXlsx(file: string, bytes: Uint8Array): SourceTable[] {
     const xml = rid && rels.has(rid) ? text(rels.get(rid)!) : "";
     if (!xml) continue;
     const grid: { r: number; cells: string[] }[] = [];
-    for (const row of xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
+    for (const row of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const r = Number(attr(row[1], "r") ?? grid.length + 1);
       const cells: string[] = [];
-      for (const c of row[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      for (const c of (row[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const ref = attr(c[1], "r"), type = attr(c[1], "t"), body = c[2] ?? "";
         const idx = ref ? column(ref) : cells.length;
         let v = "";
@@ -53,7 +53,11 @@ export function readXlsx(file: string, bytes: Uint8Array): SourceTable[] {
       if (cells.some(x => x && x.trim())) grid.push({ r, cells: Array.from(cells, x => x ?? "") });
     }
     if (!grid.length) continue;
-    tables.push(tableFromGrid({ name: file + " · " + name, file, format: "xlsx" }, grid.map(g => g.cells), grid.map(g => g.r)));
+    const merged = [...xml.matchAll(/<mergeCell\b[^>]*>/g)].flatMap(m => {
+      const [, a, from, to] = attr(m[0], "ref")?.match(/^([A-Z]+)(\d+):[A-Z]+(\d+)$/) ?? [];
+      return a && Number(to) > Number(from) ? [{ column: column(a), from: Number(from), to: Number(to) }] : [];
+    });
+    tables.push(tableFromGrid({ name: file + " · " + name, file, format: "xlsx", ...(merged.length ? { merged } : {}) }, grid.map(g => g.cells), grid.map(g => g.r)));
   }
   if (!tables.length) throw new Error(file + ": no sheets with data");
   return tables;

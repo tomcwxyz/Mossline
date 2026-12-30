@@ -22,6 +22,10 @@ export interface SourceTable {
   /** The heading row as written, and any rows above it (a report title, a date): kept so another row can be chosen. */
   headingCells?: string[];
   above?: { n: number; cells: string[] }[];
+  /** Excel cells merged down a column, by record number. */
+  merged?: { column: number; from: number; to: number }[];
+  /** For each row, the columns filled in from the row above (see same-as-above.ts). */
+  carried?: number[][];
 }
 
 const MAX_COLUMNS = 400;
@@ -63,6 +67,7 @@ export const HEADING_WINDOW = 30;
 const FIGURE = /^[~<>(+-]*[£$€]?\s*-?\d[\d,.\s]*(?:%|k|m|bn)?\)?$/i;
 const DATE = /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\b/;
 export const isFigure = (v: string) => FIGURE.test(v.trim());
+export const isDate = (v: string) => DATE.test(v.trim());
 /** Rows a spreadsheet adds for its reader: totals, and notes under the table. */
 export function notARecord(row: string[], columns: number): string | null {
   const cells = row.map(c => c.trim()).filter(Boolean);
@@ -89,7 +94,7 @@ export function findHeadingRow(rows: string[][]): number {
 }
 
 /** Rows of cells → a table, with its headings found or chosen. */
-export function tableFromGrid(source: Pick<SourceTable, "name" | "file" | "format">, grid: string[][], numbers?: number[],
+export function tableFromGrid(source: Pick<SourceTable, "name" | "file" | "format" | "merged">, grid: string[][], numbers?: number[],
   at = findHeadingRow(grid)): SourceTable {
   const n = (i: number) => numbers?.[i] ?? i + 1;
   const headings = uniqueHeadings(grid[at].map(clean));
@@ -107,7 +112,7 @@ export function withHeadingRow(table: SourceTable, record: number): SourceTable 
   const numbers = table.recordNumbers ? [...above.map(a => a.n), table.headingRow, ...table.recordNumbers] : undefined;
   const at = numbers ? numbers.indexOf(record) : record - 1;
   if (at < 0 || at >= grid.length) return table;
-  return tableFromGrid({ name: table.name, file: table.file, format: table.format }, grid, numbers, at);
+  return tableFromGrid({ name: table.name, file: table.file, format: table.format, ...(table.merged ? { merged: table.merged } : {}) }, grid, numbers, at);
 }
 
 /**
@@ -131,6 +136,12 @@ export class DelimitedParser {
       if (this.pendingCR) { this.pendingCR = false; if (c === "\n") continue; }
       if (this.quoted) {
         if (c === '"') { this.quoted = false; this.afterQuote = true; }
+        // Cells copied from a spreadsheet: a lone " before a tab or line end is a ditto mark, not an opening quote.
+        else if (d === "\t" && !this.cell && (c === d || c === "\n" || c === "\r")) {
+          this.quoted = false; this.cell = '"';
+          if (c === d) { this.row.push(this.cell); this.cell = ""; this.atFieldStart = true; }
+          else { this.endRow(); if (c === "\r") this.pendingCR = true; }
+        }
         else this.cell += c;
         continue;
       }
@@ -155,7 +166,8 @@ export class DelimitedParser {
     this.row = []; this.cell = ""; this.atFieldStart = true; this.afterQuote = false;
   }
   finish() {
-    if (this.quoted) this.quoted = false;
+    if (this.quoted && !this.cell && this.delimiter === "\t") this.cell = '"';
+    this.quoted = false;
     if (this.cell || this.row.length) this.endRow();
   }
 }

@@ -1,0 +1,32 @@
+TABLE survey-answers.csv
+Headings, row 1: Timestamp | Which organisation are you from? | What do you need most help with? | How confident are you with data? (1-5) | Who do you already work with?
+Read as: List of records. Each row is one record named in “Which organisation are you from?”. It is connected to the names in “Who do you already work with?”.
+Rows: 3, used 3
+
+RECORDS
+Riverside Food Hub (organisation), from row 2, row 4
+    Timestamp: 2025/01/14 09:12:33
+    Which organisation are you from?: Riverside Food Hub
+    What do you need most help with?: Funding, volunteers
+    How confident are you with data? (1-5): 2
+    Who do you already work with?: Green Lanes Trust and Eastway
+Green Lanes Trust and Eastway (organisation), from row 2
+Green Lanes Trust (organisation), from row 3
+    Timestamp: 2025/01/14 10:40:01
+    Which organisation are you from?: Green Lanes Trust
+    What do you need most help with?: Storage space
+    How confident are you with data? (1-5): 4
+Eastway Youth Project (organisation), from row 4
+    Timestamp: 2025/01/15 16:02:10
+    Which organisation are you from?: Eastway Youth Project
+    What do you need most help with?: Funding, premises
+    How confident are you with data? (1-5): 3
+    Who do you already work with?: Riverside Food Hub, the council
+the council (organisation), from row 4
+
+LINKS
+Riverside Food Hub > works with > Green Lanes Trust and Eastway
+Eastway Youth Project > works with > Riverside Food Hub
+Eastway Youth Project > works with > the council
+
+ARE THESE THE SAME?

@@ -13,7 +13,9 @@ export const originSchema = z.object({
   /** Name of the source shape that read this row, e.g. "360Giving grants". */
   shape: z.string().optional(),
   /** The row's own values, kept when a second source fills in an existing record. */
-  fields: z.record(z.string(), z.string()).optional()
+  fields: z.record(z.string(), z.string()).optional(),
+  /** Columns this row left out, read as the same as the row above. */
+  carried: z.array(z.string()).optional()
 });
 export type SourceOrigin = z.infer<typeof originSchema>;
 export const graphNodeSchema = z.object({
