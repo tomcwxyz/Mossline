@@ -195,7 +195,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
           longitude: coordinate(render(t.place?.longitude, row, index), -180, 180),
           postcode: pc, receipt: receipt(t.key + ":" + (ids[0] ?? locals[0] ?? label)),
           primary: t.fields !== undefined, existingOnly: !!t.existingOnly });
-        if (t.fields === "row" && !t.grant && !t.list) {
+        if (t.fields === "row" && !t.grant && !t.list && /^\{[^{}]+\}$/.test(t.label)) {
           const from = templateColumns(t.label).map(c => index.get(normaliseHeading(c))).find(c => c !== undefined && (row[c] ?? "").trim());
           const above = latest.get(t.key);
           // A date or a figure is not a name: rows under one date are still separate rows.

@@ -30,6 +30,8 @@ spreadsheet all go through the same engine. There are no separate importers.
      Mossy knows, such as 360Giving, a blank stays blank. Each receipt lists the
      cells its row left out. Rows that leave out their own record's name go on
      describing that record, so they are added to it.
+   - **Excel dates.** Excel keeps a date as a number (45383) and shows it as a
+     date through the cell's style. Those cells are read as `2024-04-01`.
    - **Older text files.** Files that are not UTF-8 are read as Windows text or
      UTF-16, worked out from their bytes (`text.ts`), so accents survive. The
      review says when a file was read as older Windows text.
@@ -54,6 +56,12 @@ spreadsheet all go through the same engine. There are no separate importers.
    link each area or organisation to what was measured, with the figures on the
    link. Without a measure column they stay on the record. The record panel
    draws them (`series.ts`): a missing year is a gap, never a zero.
+   **Spending** (a supplier or payee, a date and an amount on every row) makes
+   each row a payment named *Supplier · date*, linked to one record for its
+   supplier. The link is called what the file calls it (*supplier*, *payee*),
+   because a row may be an invoice, an order or a payment. A table whose rows
+   have names or titles of their own, such as a register of contracts, is not
+   read this way.
    The person can pick another reading, change the name column and type, or
    leave a table out.
 3. **Records join on identifiers, never on names** (`engine.ts`). Charity and

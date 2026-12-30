@@ -1,39 +1,46 @@
 TABLE spending.csv
 Headings, row 1: Date | Supplier | Category | Net | VAT | Gross
-Read as: List of records. Each row is one record named in “Date”.
+Read as: Spending. Each row is one payment, named by its “Supplier” and “Date”.
 Rows: 4, used 4
-Kept apart: 02/05/2024, 2
 
 RECORDS
-01/04/2024 (other), from row 2
+Acorn Print · 01/04/2024 (other) #Printing, from row 2
     Date: 01/04/2024
     Supplier: Acorn Print
     Category: Printing
     Net: 100.00
     VAT: 20.00
     Gross: 120.00
-14/04/2024 (other), from row 3
+Acorn Print (organisation), from row 2
+Fresh Foods Ltd · 14/04/2024 (other) #Catering, from row 3
     Date: 14/04/2024
     Supplier: Fresh Foods Ltd
     Category: Catering
     Net: 340.00
     VAT: 0.00
     Gross: 340.00
-02/05/2024 (other), from row 4
+Fresh Foods Ltd (organisation), from row 3
+Acorn Print · 02/05/2024 (other) #Printing, from row 4
     Date: 02/05/2024
     Supplier: Acorn Print
     Category: Printing
     Net: 250.00
     VAT: 50.00
     Gross: 300.00
-02/05/2024 (other), from row 5
+ACORN PRINT LTD · 02/05/2024 (other) #Printing, from row 5
     Date: 02/05/2024
     Supplier: ACORN PRINT LTD
     Category: Printing
     Net: 80.00
     VAT: 16.00
     Gross: 96.00
+ACORN PRINT LTD (organisation), from row 5
 
 LINKS
+Acorn Print · 01/04/2024 > supplier > Acorn Print
+Fresh Foods Ltd · 14/04/2024 > supplier > Fresh Foods Ltd
+Acorn Print · 02/05/2024 > supplier > Acorn Print
+ACORN PRINT LTD · 02/05/2024 > supplier > ACORN PRINT LTD
 
 ARE THESE THE SAME?
+Acorn Print / ACORN PRINT LTD

@@ -238,3 +238,29 @@ test("blanks that could mean either thing stay blank, and the review says so",as
   await expect(page.locator(".ml-add-understanding-row")).toContainText("Some cells in “Organisation” are blank");
   await expect(page.getByRole("checkbox",{name:/Blank cells in “Organisation” mean the same/})).not.toBeChecked();
 });
+
+test("a spending ledger becomes payments joined to their suppliers",async({page},info)=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"spending.csv",mimeType:"text/csv",
+    buffer:Buffer.from("Date,Supplier,Category,Gross\n2024-04-01,Acorn Print,Printing,120.00\n2024-05-02,Acorn Print,Printing,300.00\n2024-05-02,ACORN PRINT LTD,Printing,96.00\n")});
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  await expect(page.locator(".ml-add-totals")).toContainText("5");
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  await expect(page.getByRole("combobox",{name:"Name column"}).locator("option:checked")).toHaveText("Supplier and Date");
+  expect((await axe(page)).violations).toEqual([]);
+  await page.getByRole("button",{name:/Check what this adds/}).click();
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  if(info.project.name.includes("mobile"))return;
+  // From one payment, its supplier shows every payment to them.
+  await page.locator(".ml-search input").fill("Acorn Print");
+  await page.locator(".ml-data-toggle").click();
+  await page.locator(".ml-data-table tbody tr").filter({hasText:"Acorn Print · 2024-04-01"}).locator(".ml-data-locate").click();
+  const panel=page.locator(".ml-inspector");
+  await expect(panel.locator("h2")).toHaveText("Acorn Print · 2024-04-01");
+  await panel.getByRole("button",{name:/^Acorn Print/}).first().click();
+  await expect(panel.locator("h2")).toHaveText("Acorn Print");
+  await expect(panel).toContainText("Acorn Print · 2024-04-01");
+  await expect(panel).toContainText("Acorn Print · 2024-05-02");
+});

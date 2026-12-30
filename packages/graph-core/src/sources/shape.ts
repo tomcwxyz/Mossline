@@ -8,8 +8,9 @@ import { nodeTypeSchema } from "../schema";
  * House, Kumu) and one a person adjusts are read by the same engine.
  *
  * Values are templates: "{Recipient Org:Name}" reads a column, "|" inside the
- * braces lists alternatives ("{Title|title}"), and text outside braces is
- * kept as written ("funds").
+ * braces lists alternatives ("{Title|title}"), one in quotes is what to say when
+ * the rest are blank ('{Date|"undated"}'), and text outside braces is kept as
+ * written ("funds").
  */
 const template = z.string().max(300);
 const scheme = z.enum(["orgid", "charity", "company", "raw", "local"]);
@@ -102,7 +103,7 @@ export function headingIndex(headings: string[]): Map<string, number> {
 /** Columns a template reads (all alternatives). */
 export function templateColumns(t: string | undefined): string[] {
   if (!t) return [];
-  return [...t.matchAll(/\{([^}]+)\}/g)].flatMap(m => m[1].split("|").map(s => s.trim()));
+  return [...t.matchAll(/\{([^}]+)\}/g)].flatMap(m => m[1].split("|").map(s => s.trim()).filter(s => !/^".*"$/.test(s)));
 }
 /** Fill a template from one row. Empty when every referenced column is empty. */
 export function render(t: string | undefined, row: string[], index: Map<string, number>): string {
@@ -111,13 +112,15 @@ export function render(t: string | undefined, row: string[], index: Map<string, 
   const out = t.replace(/\{([^}]+)\}/g, (_, inner: string) => {
     anyColumn = true;
     for (const alt of inner.split("|")) {
+      if (/^".*"$/.test(alt)) return alt.slice(1, -1);
       const i = index.get(norm(alt));
       const v = i === undefined ? "" : (row[i] ?? "").trim();
       if (v) { anyValue = true; return v; }
     }
     return "";
   });
-  return anyColumn && !anyValue ? "" : out.trim();
+  // "{Supplier} · {Date}" with one of them blank is just the other.
+  return anyColumn && !anyValue ? "" : out.replace(/^(\s*·\s)+|(\s·\s*)+$/g, "").trim();
 }
 /** True when at least one alternative of every brace group exists in the headings. */
 export function templateResolves(t: string | undefined, index: Map<string, number>): boolean {
