@@ -354,18 +354,34 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
   for (const [k, groups] of byName) {
     const candidates = existingNamed.get(k);
     if (!candidates) continue;
-    const allowed = (d: Draft) => [...candidates].filter(n => !claimed.has(n.id) &&
-      (!d.shape.id.startsWith("suggested:") || (d.content === undefined && !d.local.length) || receiptsOf(n).some(r => r?.fileName === d.file)));
+    const mayBe = (d: Draft, n: GraphNode) => !claimed.has(n.id) &&
+      (!d.shape.id.startsWith("suggested:") || (d.content === undefined && !d.local.length) || receiptsOf(n).some(r => r?.fileName === d.file));
+    const allowed = (d: Draft) => [...candidates].filter(n => mayBe(d, n));
+    // Thousands of rows can share a name, so records are looked up by a value they hold rather than one by one.
+    const contents = (n: GraphNode) => [n.properties ?? {}, ...receiptsOf(n).map(r => r?.fields ?? {})] as Record<string, unknown>[];
+    const holding = new Map<string, Set<GraphNode>>();
+    const pair = (field: string, value: unknown) => field + "\u0000" + String(value ?? "");
+    for (const n of candidates) for (const have of contents(n)) for (const [f, v] of Object.entries(have)) {
+      const k = pair(f, v), set = holding.get(k);
+      if (set) set.add(n); else holding.set(k, new Set([n]));
+    }
+    const sameContent = (d: Draft): GraphNode | undefined => {
+      if (!d.fields) return undefined;
+      const wanted = Object.entries(d.fields);
+      // A blank matches a record without that field, so it can't narrow the search.
+      let fewest: Set<GraphNode> = candidates;
+      for (const [f, v] of wanted) if (v) { const set = holding.get(pair(f, v)); if (!set) return undefined; if (set.size < fewest.size) fewest = set; }
+      for (const n of fewest) if (mayBe(d, n) && contents(n).some(have => wanted.every(([f, v]) => String(have[f] ?? "") === v))) return n;
+      return undefined;
+    };
     const size = (d: Draft) => Object.keys(d.fields ?? {}).length;
     // Rows with the most detail choose first, so a sparse row cannot take a fuller row's record.
     const waiting = [...groups].sort((x, y) => size(y[1]) - size(x[1]));
     const unmatched: [number, Draft][] = [];
     for (const [root, d] of waiting) {
-      const options = allowed(d);
       // The same part played before (a row's own ID, or "funder: Riverside" as against "recipient: Riverside").
-      const same = options.find(n => d.content === undefined && receiptsOf(n).some(r => r?.shape === d.shape.name && r.recordId === d.receipt.recordId)) ??
-        options.find(n => d.fields && [n.properties ?? {}, ...receiptsOf(n).map(r => r?.fields ?? {})]
-          .some(have => Object.entries(d.fields!).every(([f, v]) => String((have as Record<string, unknown>)[f] ?? "") === v)));
+      const same = (d.content === undefined ? allowed(d).find(n => receiptsOf(n).some(r => r?.shape === d.shape.name && r.recordId === d.receipt.recordId)) : undefined) ??
+        sameContent(d);
       if (same) claim(root, same); else unmatched.push([root, d]);
     }
     if (groups.size === 1 && candidates.size === 1 && unmatched.length === 1) {
