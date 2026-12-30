@@ -32,6 +32,13 @@ spreadsheet all go through the same engine. There are no separate importers.
      describing that record, so they are added to it.
    - **Excel dates.** Excel keeps a date as a number (45383) and shows it as a
      date through the cell's style. Those cells are read as `2024-04-01`.
+   - **Dates as typed** (`packages/graph-core/src/dates.ts`). `1st April 2024`,
+     `01-Apr-24` and `April 2024` are read as they stand. `01/04/2024` could be
+     April or January: one date such as `25/04/2024` settles it for the table.
+     When nothing does, or the file holds both kinds, Mossy reads the day first
+     (or the commoner kind), says so on the review screen, and the person can
+     change it. The link keeps the date as written, with `Date read as` beside
+     it. A date is never made more exact than its source: a month stays a month.
    - **Older text files.** Files that are not UTF-8 are read as Windows text or
      UTF-16, worked out from their bytes (`text.ts`), so accents survive. The
      review says when a file was read as older Windows text.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { describeIdentifier, mergePairs, unansweredPairs, type Edit, type EditedMap, type GraphDocument, type NodeType, type Shape, type UseMode } from "@mossline/graph-core";
+import { describeIdentifier, isoDate, mergePairs, readDate, unansweredPairs, type DateOrder, type Edit, type EditedMap, type GraphDocument, type NodeType, type Shape, type UseMode } from "@mossline/graph-core";
 import type { AddCommand, AddMessage, AddReport, MapFile, TableInfo } from "../workers/add-data.worker";
 import { useAtlasTheme } from "./atlas/theme";
 import { ThemeButton, Wordmark } from "./atlas/Wordmark";
@@ -43,6 +43,11 @@ const shapeOf = (t: TableInfo, p: Plan): Shape => {
     ...(p.type ? { type: p.type, typeFallback: p.type } : {}) }, ...rest] };
 };
 
+/** "01/04/2024 is 1 April 2024", for each way round. */
+const inWords = (written: string, order: DateOrder) => {
+  const d = readDate(written, order);
+  return d ? new Date(isoDate(d) + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : written;
+};
 const NO_ANSWERS: Pick<EditedMap, "merged" | "apart"> = { merged: new Map(), apart: [] };
 
 export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle, canAddToBase, startWith = "new", intent = "general", starter, onClose, onCommit, onPreview, onLargeFunding }: {
@@ -252,6 +257,16 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
       setReport(null);
     });
   }
+  function readDates(name: string, order: DateOrder) {
+    const show = (dates: TableInfo["dates"]) => setTables(all => all.map(t => t.name === name ? { ...t, dates } : t));
+    const now = tables.find(t => t.name === name)?.dates;
+    if (now) show({ ...now, order, how: "chosen" });
+    send({ kind: "dates", id: ++request.current, table: name, order }, "Reading the dates again…", m => {
+      if (m.kind !== "dates") return;
+      show(m.dates);
+      setReport(null);
+    });
+  }
   const chosen = tables.filter(t => plans[t.name]?.include);
   // In a standalone links table, endpoints explicitly named by the source
   // become sparse records, not identities inferred from thin air.
@@ -317,6 +332,7 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
   const exactRepeats = report?.tables.reduce((n,t)=>n+t.exactRepeats,0)??0;
   const carried = report?.tables.flatMap(t=>t.sameAsAbove)??[];
   const unsure = chosen.flatMap(t=>t.sameAsAbove.filter(s=>!s.on).map(s=>s.column));
+  const unclearDates = report?.tables.filter(t=>t.dates&&(t.dates.how==="assumed"||t.dates.how==="mixed"))??[];
   const repeatedNames = (report?.tables.flatMap(t=>t.repeatedNames)??[]).sort((a,b)=>b.records-a.records);
   const addedByType = useMemo(() => {
     const m = new Map<NodeType, number>();
@@ -482,6 +498,10 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
                 {t.openingRows.length > 1 && (!match.builtIn || t.above.length > 0) && <label className="ml-add-field"><span>Headings are on</span>
                   <select value={t.headingRow ?? ""} disabled={!!busy} onChange={e => chooseHeadings(t.name, Number(e.target.value))}>
                     {t.openingRows.map(r => <option key={r.n} value={r.n}>Row {r.n}: {r.text}</option>)}</select></label>}
+                {t.dates && (shape.links.length > 0 || shape.records.some(r => r.grant)) && <label className="ml-add-field">
+                  <span>{t.dates.how === "mixed" ? "Dates are written both ways. Read the unclear ones with" : t.dates.how === "assumed" ? "Dates don't say which comes first. Read them with" : "Dates have"}</span>
+                  <select value={t.dates.order} onChange={e => readDates(t.name, e.target.value as DateOrder)}>
+                    {(["dmy", "mdy"] as const).map(o => <option key={o} value={o}>{o === "dmy" ? "The day first" : "The month first"}: {t.dates!.example} is {inWords(t.dates!.example, o)}</option>)}</select></label>}
                 {t.sameAsAbove.map(s => <label key={s.column} className="ml-add-include">
                   <input type="checkbox" checked={s.on} onChange={e => readBlanks(t.name, t.sameAsAbove
                     .filter(x => x.column === s.column ? e.target.checked : x.on).map(x => x.column))}/>
@@ -578,6 +598,9 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
         {unsure.length>0&&<p className="ml-add-warn" role="note">
           Some cells in {unsure.map(c=>"“"+c+"”").join(" and ")} are blank. Mossy left them blank.
           If they mean “same as above”, go back and change how the file is read.</p>}
+        {unclearDates.map(t=><p className="ml-add-warn" role="note" key={t.table}>
+          {t.dates!.how==="mixed"?"Some dates in “"+t.table+"” put the day first and some the month.":"Nothing in “"+t.table+"” shows whether its dates put the day or the month first."} Mossy
+          read {t.dates!.example} as {inWords(t.dates!.example,t.dates!.order)}. If that's wrong, go back and change how the file is read.</p>)}
         {exactRepeats>0&&<p className="ml-add-warn" role="note">
           {exactRepeats===1?"1 row is an exact repeat":exactRepeats.toLocaleString("en-GB")+" rows are exact repeats"} of another and will be shown once.
           If they are separate events or payments, add a reference column to the file so Mossy can tell them apart.

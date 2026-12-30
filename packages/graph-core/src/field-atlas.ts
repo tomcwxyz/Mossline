@@ -1,3 +1,4 @@
+import { recordedDate } from "./dates";
 import { readAtlasLocation } from "./geography";
 import type { GraphDocument, GraphEdge, GraphNode, NodeType } from "./schema";
 import { fundingAwards } from "./funding";
@@ -55,11 +56,7 @@ export function recordedCoordinates(node: GraphNode): {lat:number; lon:number} |
 }
 
 export function recordedYear(edge: GraphEdge): number | null {
-  const value = first(edge.properties, ["awardDate", "dateAwarded", "date", "year", "startDate", "fundingDate"]);
-  if (typeof value === "number" && Number.isInteger(value) && value >= 1800 && value <= 2200) return value;
-  if (typeof value !== "string") return null;
-  const match = value.match(/(?:^|\D)(18\d{2}|19\d{2}|20\d{2}|21\d{2})(?:\D|$)/);
-  return match ? Number(match[1]) : null;
+  return recordedDate(edge.properties)?.year ?? null;
 }
 export function evidenceReceipt(edge: GraphEdge): string {
   if (edge.inferred) return "Inferred association · not a source record";

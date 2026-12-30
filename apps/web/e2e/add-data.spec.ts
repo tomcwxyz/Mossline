@@ -264,3 +264,25 @@ test("a spending ledger becomes payments joined to their suppliers",async({page}
   await expect(panel).toContainText("Acorn Print · 2024-04-01");
   await expect(panel).toContainText("Acorn Print · 2024-05-02");
 });
+
+test("dates that could go either way say how they were read, and can be changed",async({page},info)=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"links.csv",mimeType:"text/csv",
+    buffer:Buffer.from("From,To,Relationship,Date\nMill Shed,Tide House,lent a van to,03/04/2024\nTide House,Canal Yard,lent tools to,05/06/2024\n")});
+  const note=page.getByRole("note").filter({hasText:"day or the month first"});
+  await expect(note).toContainText("read 03/04/2024 as 3 April 2024");
+  expect((await axe(page)).violations).toEqual([]);
+  await page.getByRole("button",{name:"Change how Mossy understood my files"}).click();
+  const order=page.getByRole("combobox",{name:/Dates/});
+  await expect(order.locator("option:checked")).toHaveText("The day first: 03/04/2024 is 3 April 2024");
+  await order.selectOption("mdy");
+  expect((await axe(page)).violations).toEqual([]);
+  await page.getByRole("button",{name:/Check what this adds/}).click();
+  await expect(page.getByRole("heading",{name:"Ready to explore"})).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  if(info.project.name.includes("mobile"))return;
+  await expect(page.getByRole("img",{name:/Recorded relationships per month: Mar 2024 1, May 2024 1/})).toBeVisible();
+});
