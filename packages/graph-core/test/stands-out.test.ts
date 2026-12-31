@@ -67,3 +67,26 @@ test("the most connected is named only when few share it", () => {
   assert.equal(point(net([["h", "a"], ["h", "b"], ["h", "c"], ["a", "b"]]), "connections")!.heading, "H has the most connections");
   assert.equal(point(net(ring("a", 6)), "connections"), undefined);
 });
+test("the rows behind a total add up to it, and what was left out is listed", () => {
+  const g = map("Date,Supplier,Amount\n01/04/2024,Acorn Print,£100\n02/04/2024,Acorn Print,£20.50\n02/04/2024,Acorn Print,£20.50\n03/04/2024,Fern Foods,£30\n04/04/2024,Tide House,tbc\n05/04/2024,Quay Works,€9\n", "Date,Supplier,Net\n01/06/2024,Fern Foods,999\n");
+  const p = point(g, "spending")!, nodes = new Map(g.nodes.map(n => [n.id, n]));
+  assert.deepEqual(p.rows.map(r => [r.value, nodes.get(r.nodeId!)!.receipts!.map(x => x.recordNumber)]), [["£100", [2]], ["£20.50", [3, 4]]]);
+  assert.equal(p.total, "£120.50");
+  assert.ok(p.detail.startsWith("£120.50 of £150.50 (80%) across 2 payments"));
+  assert.deepEqual(p.left.map(l => [l.why, l.rows.map(r => r.value)]), [["No amount Mossy could read", ["tbc"]], ["A different or unclear currency", ["€9"]], ["From files without a “Amount” column", [undefined]]]);
+});
+test("every point's rows are recorded, unrepeated and as many as it says", () => {
+  const maps = [map("Funder,Recipient,Amount,Award Date\nBright Fund,Mill Shed,£10,2024-04-25\nMoor Fund,Mill Shed,£50,2024-05-25\nMoor Fund,Tide House,£20,2024-05-26\nMoor Fund,Canal Yard,,2024-05-27\n"),
+    net([...ring("a", 6), ...ring("b", 5), ["a0", "x"], ["x", "b0"], ["x", "a3", true]]),
+    map("From,To,Relationship,Date\nA,B,helped,2024-04-01\nB,C,helped,2024-04-02\nC,D,helped,2024-04-03\nD,E,helped,2024-05-01\nE,F,helped,2024-06-01\nF,G,helped,2024\n")];
+  const seen = new Set<string>();
+  for (const g of maps) for (const p of standsOut(g)) {
+    seen.add(p.id);
+    const edges = new Map(g.edges.map(e => [e.id, e])), keys = p.rows.map(r => r.nodeId ?? r.edgeIds[0]);
+    assert.ok(p.rows.length > 0 && new Set(keys).size === keys.length, p.id);
+    for (const r of [...p.rows, ...p.left.flatMap(l => l.rows)]) for (const id of r.edgeIds) assert.ok(edges.get(id) && !edges.get(id)!.inferred, p.id);
+    if (p.id === "time") { assert.ok(p.detail.startsWith(p.rows.length + " of ")); }
+    if (p.id === "funding") assert.deepEqual([p.rows.map(r => r.value), p.total, p.left[0].rows.length], [["£50", "£20"], "£70", 1]);
+  }
+  for (const id of ["bridge", "funding", "time"]) assert.ok(seen.has(id), id);
+});

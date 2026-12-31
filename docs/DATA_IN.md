@@ -229,3 +229,8 @@ over recorded rows. Nothing is said when the data is thin or nothing is clearly
 ahead. A money total names the column it added up (tax-inclusive first), counts
 exact repeats once, never mixes currencies or kinds of column, and says how many
 rows it had to leave out.
+
+"See the rows" opens exactly what each point counted, with the file, row and
+every value, and lists what was left out and why. The rows come from the same
+calculation as the figure, so the two can't disagree. The network picks out the
+same records and links.

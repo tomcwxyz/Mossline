@@ -3,6 +3,8 @@ import {spatialConnections} from "./spatial-connections";
 
 export type MossyFinding={
   id:string;heading:string;detail:string;lens:AtlasLens;recordId?:string;label:string;
+  /** How many rows are behind this, and what they are called, when they can be opened. */
+  rows?:string;
 };
 export type MossyOverview={
   records:number;relationships:number;findings:MossyFinding[];
@@ -35,7 +37,8 @@ export function mossyOverview(graph:GraphDocument,closer=true):MossyOverview {
     if(tag.trim())themes.set(tag,(themes.get(tag)??0)+1);
   }
   // What is particular to this data comes first; the general pictures below fill in where nothing stands out.
-  const findings:MossyFinding[]=(closer?standsOut(graph,flows):[]).map(({id,heading,detail,recordId,name})=>({id,heading,detail,
+  const findings:MossyFinding[]=(closer?standsOut(graph,flows):[]).map(({id,heading,detail,recordId,name,rows,rowsAre})=>({id,heading,detail,
+    rows:rows.length===1?"the "+rowsAre[0]:"the "+rows.length.toLocaleString("en-GB")+" "+rowsAre[1],
     lens:id==="funding"?"funding":id==="time"?"timeline":id==="themes"?"themes":"network",
     ...(recordId?{recordId}:{}),label:id==="time"?"Explore time":id==="themes"?"Explore themes":"Explore "+name}));
   const missing=(id:string)=>!findings.some(f=>f.id===id);
