@@ -1,8 +1,9 @@
 import { suggestFundingMapping } from "../funding";
 import { BUILT_IN_SHAPES } from "./builtin";
+import { readDate } from "../dates";
 import { yearOf } from "../series";
 import { headingIndex, isNotTicked, isPlainTick, isTick, normaliseHeading, parseShape, splitNames, templateResolves, type RecordTemplate, type Shape } from "./shape";
-import { isDate, isFigure, notARecord, type SourceTable } from "./tables";
+import { isFigure, notARecord, type SourceTable } from "./tables";
 
 /**
  * Recognising a table: score each known shape by the headings it needs, and
@@ -97,7 +98,7 @@ function spending(table: SourceTable) {
     return cells.length > 0 && cells.filter(is).length * 2 > cells.length;
   };
   const amount = h.find(x => /\b(amount|net|gross|total|value|paid|cost|price|spend|payment|debit)\b|£/i.test(x) && mostly(x, isFigure));
-  const dated = (v: string) => isDate(v) || /^(\d{1,2}(st|nd|rd|th)?[\s-])?[a-z]{3,9}[\s-](19|20)?\d\d$/i.test(v);
+  const dated = (v: string) => !!readDate(v, "dmy")?.month;
   const dates = h.filter(x => x !== supplier && !/[{}|]/.test(x) && mostly(x, dated));
   // When it was paid says more than when it was invoiced or due.
   const date = dates.find(x => /\b(paid|payment)\b/i.test(x)) ?? dates.find(x => /^date$/i.test(x.trim())) ?? dates[0];

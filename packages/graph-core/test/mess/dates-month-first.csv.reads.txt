@@ -1,0 +1,28 @@
+TABLE dates-month-first.csv
+Headings, row 1: Date | Payee | Amount
+Read as: Spending. Each row is one payment, named by its “Payee” and “Date”.
+Rows: 3, used 3
+Dates: month first, shown, such as 04/01/2024
+
+RECORDS
+Acorn Print · 04/01/2024 (other), from row 2
+    Date: 04/01/2024
+    Payee: Acorn Print
+    Amount: $120.00
+Acorn Print (organisation), from row 2
+Mill Shed · 04/25/2024 (other), from row 3
+    Date: 04/25/2024
+    Payee: Mill Shed
+    Amount: $75.00
+Mill Shed (organisation), from row 3
+Acorn Print · 05/02/2024 (other), from row 4
+    Date: 05/02/2024
+    Payee: Acorn Print
+    Amount: $300.00
+
+LINKS
+Acorn Print · 04/01/2024 > payee > Acorn Print, 2024-04-01
+Mill Shed · 04/25/2024 > payee > Mill Shed, 2024-04-25
+Acorn Print · 05/02/2024 > payee > Acorn Print, 2024-05-02
+
+ARE THESE THE SAME?

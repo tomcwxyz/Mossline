@@ -1,0 +1,57 @@
+TABLE dates-every-which-way.csv
+Headings, row 1: Supplier | Date paid | Amount
+Read as: Spending. Each row is one payment, named by its “Supplier” and “Date paid”.
+Rows: 8, used 8
+Dates: day first, shown, such as 03/05/2024 10:30
+
+RECORDS
+Acorn Print · 1st April 2024 (other), from row 2
+    Supplier: Acorn Print
+    Date paid: 1st April 2024
+    Amount: £10
+Acorn Print (organisation), from row 2
+Mill Shed · 3-Apr-24 (other), from row 3
+    Supplier: Mill Shed
+    Date paid: 3-Apr-24
+    Amount: £20
+Mill Shed (organisation), from row 3
+Tide House · 14/04/24 (other), from row 4
+    Supplier: Tide House
+    Date paid: 14/04/24
+    Amount: £30
+Tide House (organisation), from row 4
+Canal Yard · 2024-04-20 (other), from row 5
+    Supplier: Canal Yard
+    Date paid: 2024-04-20
+    Amount: £40
+Canal Yard (organisation), from row 5
+Fern Studio · May 2024 (other), from row 6
+    Supplier: Fern Studio
+    Date paid: May 2024
+    Amount: £50
+Fern Studio (organisation), from row 6
+Bell Hall · 03/05/2024 10:30 (other), from row 7
+    Supplier: Bell Hall
+    Date paid: 03/05/2024 10:30
+    Amount: £60
+Bell Hall (organisation), from row 7
+Acorn Print · 31/02/2024 (other), from row 8
+    Supplier: Acorn Print
+    Date paid: 31/02/2024
+    Amount: £70
+Mill Shed · tbc (other), from row 9
+    Supplier: Mill Shed
+    Date paid: tbc
+    Amount: £80
+
+LINKS
+Acorn Print · 1st April 2024 > supplier > Acorn Print, 2024-04-01
+Mill Shed · 3-Apr-24 > supplier > Mill Shed, 2024-04-03
+Tide House · 14/04/24 > supplier > Tide House, 2024-04-14
+Canal Yard · 2024-04-20 > supplier > Canal Yard
+Fern Studio · May 2024 > supplier > Fern Studio, 2024-05
+Bell Hall · 03/05/2024 10:30 > supplier > Bell Hall, 2024-05-03
+Acorn Print · 31/02/2024 > supplier > Acorn Print
+Mill Shed · tbc > supplier > Mill Shed
+
+ARE THESE THE SAME?

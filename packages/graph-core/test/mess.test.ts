@@ -41,6 +41,7 @@ function describe(tables: SourceTable[]): string {
     for (const s of report.sameAsAbove) say("Same as the row above: " + s.column + ", " + s.rows);
     for (const column of maybe) say("Leaves blank, and says so: " + column);
     say("Rows: " + report.rows + ", used " + report.used);
+    if (report.dates) say("Dates: " + (report.dates.order === "dmy" ? "day" : "month") + " first, " + report.dates.how + ", such as " + report.dates.example);
     for (const s of report.skipped) say("Left out: " + s.reason + ", " + s.count);
     for (const [words, n] of [["Exact repeats", report.exactRepeats], ["Combined on an identifier", report.sharedIdentifier],
       ["Added to the record above", report.continued], ["Blank names", report.unnamedRows], ["Links that could not be joined", report.unresolvedLinks]] as const) if (n) say(words + ": " + n);
@@ -55,7 +56,8 @@ function describe(tables: SourceTable[]): string {
     for (const [k, v] of Object.entries(n.properties ?? {})) say("    " + k + ": " + v);
   }
   say(); say("LINKS");
-  for (const e of graph.edges) say(label.get(e.source) + " > " + e.type + " > " + label.get(e.target));
+  for (const e of graph.edges) say(label.get(e.source) + " > " + e.type + " > " + label.get(e.target) +
+    (e.properties?.["Date read as"] ? ", " + e.properties["Date read as"] : ""));
   say(); say("ARE THESE THE SAME?");
   for (const g of findMatches(graph).groups) say(g.members.map(m => label.get(m.id)).join(" / "));
   return out.join("\n").trimEnd() + "\n";

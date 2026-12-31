@@ -2,6 +2,7 @@ TABLE spending.csv
 Headings, row 1: Date | Supplier | Category | Net | VAT | Gross
 Read as: Spending. Each row is one payment, named by its “Supplier” and “Date”.
 Rows: 4, used 4
+Dates: day first, shown, such as 01/04/2024
 
 RECORDS
 Acorn Print · 01/04/2024 (other) #Printing, from row 2
@@ -37,10 +38,10 @@ ACORN PRINT LTD · 02/05/2024 (other) #Printing, from row 5
 ACORN PRINT LTD (organisation), from row 5
 
 LINKS
-Acorn Print · 01/04/2024 > supplier > Acorn Print
-Fresh Foods Ltd · 14/04/2024 > supplier > Fresh Foods Ltd
-Acorn Print · 02/05/2024 > supplier > Acorn Print
-ACORN PRINT LTD · 02/05/2024 > supplier > ACORN PRINT LTD
+Acorn Print · 01/04/2024 > supplier > Acorn Print, 2024-04-01
+Fresh Foods Ltd · 14/04/2024 > supplier > Fresh Foods Ltd, 2024-04-14
+Acorn Print · 02/05/2024 > supplier > Acorn Print, 2024-05-02
+ACORN PRINT LTD · 02/05/2024 > supplier > ACORN PRINT LTD, 2024-05-02
 
 ARE THESE THE SAME?
 Acorn Print / ACORN PRINT LTD

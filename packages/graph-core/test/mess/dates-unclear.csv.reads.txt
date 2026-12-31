@@ -1,0 +1,17 @@
+TABLE dates-unclear.csv
+Headings, row 1: From | To | Relationship | Date
+Read as: Links between named records. Each row links one named record to another.
+Rows: 3, used 3
+Dates: day first, assumed, such as 03/04/2024
+
+RECORDS
+Mill Shed (other), from row 2, row 4
+Tide House (other), from row 2, row 3
+Canal Yard (other), from row 3, row 4
+
+LINKS
+Mill Shed > shares a van with > Tide House, 2024-04-03
+Tide House > lent tools to > Canal Yard, 2024-06-05
+Canal Yard > ran a stall with > Mill Shed, 2024-07-07
+
+ARE THESE THE SAME?

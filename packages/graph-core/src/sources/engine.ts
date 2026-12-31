@@ -1,5 +1,6 @@
 import { parseGraphDocument, type GraphDocument, type GraphEdge, type GraphNode, type NodeType, type SourceOrigin } from "../schema";
 import { normaliseIdentifier, type IdScheme } from "./identifiers";
+import { couldBeEither, DATE_READ_AS, isoDate, readDate, tableDates, writtenDate, type TableDates } from "../dates";
 import { readPolarity } from "../systems";
 import { headingIndex, isTick, render, sentenceCase, normaliseHeading, splitNames, templateColumns, titleCaseName, type LinkTemplate, type RecordTemplate, type Shape } from "./shape";
 import { isDate, isFigure, notARecord, type SourceTable } from "./tables";
@@ -56,7 +57,7 @@ interface Draft {
   continues?: boolean;
   /** The row's whole content, when the row is about this record and nothing else identifies it. */
   content?: string;
-  grant?: { from: number; to: number; amount: string; currency: string; date: string; programme: string };
+  grant?: { from: number; to: number; amount: string; currency: string; date: string; readAs: string; programme: string };
 }
 type Ref = { draft: number } | { ref: string; scheme?: IdScheme };
 interface DraftLink { row: string; table: string; file: string; template: LinkTemplate; from: Ref; to: Ref; type: string;
@@ -78,6 +79,8 @@ export interface TableReport {
   sameAsAbove: { column: string; rows: number }[];
   /** Rows that go on describing the record named above them. */
   continued: number;
+  /** How dates on this table's links were read, when some could be read two ways. */
+  dates?: TableDates & { links: number };
 }
 export interface SameNameCandidate { a: string; b: string; label: string; aSource: string; bSource: string }
 export interface SourceResult {
@@ -116,6 +119,14 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
       skipped: [], added: {}, filledIn: 0, links: 0, unresolvedLinks: 0, exactRepeats: 0, sharedIdentifier: 0, unnamedRows: 0, repeatedNames: [], continued: 0,
       sameAsAbove: table.headings.map((column, c) => ({ column, rows: table.carried?.filter(x => x.includes(c)).length ?? 0 })).filter(x => x.rows) };
     reports.push(report);
+    const dates = tableDates(table);
+    /** The date as Mossy reads it, kept beside the file's own words when those aren't already plain. */
+    const readAs = (written: string): string => {
+      const date = /^\d{4}(-|$)/.test(written) ? null : readDate(written, dates?.order);
+      if (!date?.month) return "";
+      if (dates && couldBeEither(written)) report.dates = { ...dates, links: (report.dates?.links ?? 0) + 1 };
+      return isoDate(date);
+    };
     const skip = (reason: string) => {
       const s = report.skipped.find(x => x.reason === reason);
       if (s) s.count++; else report.skipped.push({ reason, count: 1 });
@@ -213,7 +224,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         const from = local.get(g.from), to = local.get(g.to);
         if (from === undefined || to === undefined) continue;
         drafts[n].grant = { from, to, amount: render(g.amount, row, index), currency: render(g.currency, row, index),
-          date: render(g.date, row, index), programme: render(g.programme, row, index) };
+          date: render(g.date, row, index), readAs: readAs(render(g.date, row, index)), programme: render(g.programme, row, index) };
       }
       const madeLinks: number[] = [];
       shape.links.forEach((l, li) => {
@@ -245,6 +256,8 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
               // A link from a tick keeps the tick itself as its evidence.
               const mark = to && "draft" in to && drafts[to.draft].template.marks ? drafts[to.draft].label : "";
               if (mark) f[mark] = (row[index.get(normaliseHeading(mark))!] ?? "").trim();
+              const when = readAs(writtenDate(f));
+              if (when) f[DATE_READ_AS] = when;
               return Object.keys(f).length ? f : undefined;
             })(),
             receipt: receipt("link:" + (li + 1) + ":" + (ti + 1)),
@@ -341,18 +354,34 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
   for (const [k, groups] of byName) {
     const candidates = existingNamed.get(k);
     if (!candidates) continue;
-    const allowed = (d: Draft) => [...candidates].filter(n => !claimed.has(n.id) &&
-      (!d.shape.id.startsWith("suggested:") || (d.content === undefined && !d.local.length) || receiptsOf(n).some(r => r?.fileName === d.file)));
+    const mayBe = (d: Draft, n: GraphNode) => !claimed.has(n.id) &&
+      (!d.shape.id.startsWith("suggested:") || (d.content === undefined && !d.local.length) || receiptsOf(n).some(r => r?.fileName === d.file));
+    const allowed = (d: Draft) => [...candidates].filter(n => mayBe(d, n));
+    // Thousands of rows can share a name, so records are looked up by a value they hold rather than one by one.
+    const contents = (n: GraphNode) => [n.properties ?? {}, ...receiptsOf(n).map(r => r?.fields ?? {})] as Record<string, unknown>[];
+    const holding = new Map<string, Set<GraphNode>>();
+    const pair = (field: string, value: unknown) => field + "\u0000" + String(value ?? "");
+    for (const n of candidates) for (const have of contents(n)) for (const [f, v] of Object.entries(have)) {
+      const k = pair(f, v), set = holding.get(k);
+      if (set) set.add(n); else holding.set(k, new Set([n]));
+    }
+    const sameContent = (d: Draft): GraphNode | undefined => {
+      if (!d.fields) return undefined;
+      const wanted = Object.entries(d.fields);
+      // A blank matches a record without that field, so it can't narrow the search.
+      let fewest: Set<GraphNode> = candidates;
+      for (const [f, v] of wanted) if (v) { const set = holding.get(pair(f, v)); if (!set) return undefined; if (set.size < fewest.size) fewest = set; }
+      for (const n of fewest) if (mayBe(d, n) && contents(n).some(have => wanted.every(([f, v]) => String(have[f] ?? "") === v))) return n;
+      return undefined;
+    };
     const size = (d: Draft) => Object.keys(d.fields ?? {}).length;
     // Rows with the most detail choose first, so a sparse row cannot take a fuller row's record.
     const waiting = [...groups].sort((x, y) => size(y[1]) - size(x[1]));
     const unmatched: [number, Draft][] = [];
     for (const [root, d] of waiting) {
-      const options = allowed(d);
       // The same part played before (a row's own ID, or "funder: Riverside" as against "recipient: Riverside").
-      const same = options.find(n => d.content === undefined && receiptsOf(n).some(r => r?.shape === d.shape.name && r.recordId === d.receipt.recordId)) ??
-        options.find(n => d.fields && [n.properties ?? {}, ...receiptsOf(n).map(r => r?.fields ?? {})]
-          .some(have => Object.entries(d.fields!).every(([f, v]) => String((have as Record<string, unknown>)[f] ?? "") === v)));
+      const same = (d.content === undefined ? allowed(d).find(n => receiptsOf(n).some(r => r?.shape === d.shape.name && r.recordId === d.receipt.recordId)) : undefined) ??
+        sameContent(d);
       if (same) claim(root, same); else unmatched.push([root, d]);
     }
     if (groups.size === 1 && candidates.size === 1 && unmatched.length === 1) {
@@ -527,15 +556,16 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
     const amount = Number(d.grant.amount.replace(/[£$€,\s]/g, ""));
     grant.properties = { ...(grant.properties ?? {}), mosslineFundingGrant: true, funderId, recipientId,
       ...(d.grant.amount && Number.isFinite(amount) ? { amountAwarded: amount } : {}),
-      ...(d.grant.currency ? { currency: d.grant.currency } : {}), ...(d.grant.date ? { awardDate: d.grant.date } : {}),
+      ...(d.grant.currency ? { currency: d.grant.currency } : {}), ...(d.grant.date ? { awardDate: d.grant.readAs || d.grant.date } : {}),
       ...(d.grant.programme ? { programme: d.grant.programme } : {}) };
-    const dated = { ...(d.grant.date ? { "Award Date": d.grant.date } : {}), ...(d.grant.amount ? { "Amount Awarded": d.grant.amount } : {}),
+    const awarded = { ...(d.grant.date ? { "Award Date": d.grant.date } : {}), ...(d.grant.readAs ? { [DATE_READ_AS]: d.grant.readAs } : {}) };
+    const dated = { ...awarded, ...(d.grant.amount ? { "Amount Awarded": d.grant.amount } : {}),
       ...(d.grant.currency ? { Currency: d.grant.currency } : {}) };
     const report = rowsOf.get(d.row)?.report;
     addEdge({ id: "grant:" + grantId + ":awarded", source: funderId, target: grantId, type: "awarded", direction: "directed",
       origin: { ...d.receipt, recordId: "grant:" + d.receipt.recordId }, properties: dated }, report);
     addEdge({ id: "grant:" + grantId + ":awarded-to", source: grantId, target: recipientId, type: "awarded to", direction: "directed",
-      origin: { ...d.receipt, recordId: "grant:" + d.receipt.recordId }, properties: d.grant.date ? { "Award Date": d.grant.date } : {} }, report);
+      origin: { ...d.receipt, recordId: "grant:" + d.receipt.recordId }, properties: awarded }, report);
   }
 
   /* ---- Links ----

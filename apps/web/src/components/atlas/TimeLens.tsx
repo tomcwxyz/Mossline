@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { evidenceReceipt, isRecorded, recordedYear, type FundingFlow, type GraphDocument, type GraphNode, type Grouping } from "@mossline/graph-core";
+import { evidenceReceipt, isRecorded, recordedDate, recordedYear, type FundingFlow, type GraphDocument, type GraphNode, type Grouping } from "@mossline/graph-core";
 import { PALETTES, SHAPE, formatMoney, mix, type AtlasTheme } from "./palette";
 
 export interface YearRange { from: number | null; to: number | null }
@@ -141,23 +141,11 @@ type Lane = { key: string; label: string; node: GraphNode | null; events: Event[
 
 /** A date the source gives, as a fractional year. Year-only dates are flagged
  *  so they are spread across their year rather than drawn as a precise day. */
-const DATE_KEYS = ["awarddate", "dateawarded", "date", "startdate", "fundingdate", "year"];
 function recordedWhen(props: Record<string, unknown> | undefined): { t: number; precise: boolean } | null {
-  if (!props) return null;
-  const norm = new Map(Object.entries(props).map(([k, v]) => [k.toLowerCase().replace(/[^a-z]/g, ""), v]));
-  for (const key of DATE_KEYS) {
-    const v = norm.get(key);
-    if (typeof v === "number" && Number.isInteger(v) && v >= 1800 && v <= 2200) return { t: v, precise: false };
-    if (typeof v !== "string") continue;
-    const full = v.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
-    if (full) {
-      const y = +full[1], m = +full[2], d = full[3] ? +full[3] : 15;
-      if (y >= 1800 && y <= 2200 && m >= 1 && m <= 12) return { t: y + (m - 1) / 12 + (d - 1) / 365, precise: true };
-    }
-    const year = v.match(/(?:^|\D)(18\d{2}|19\d{2}|20\d{2}|21\d{2})(?:\D|$)/);
-    if (year) return { t: +year[1], precise: false };
-  }
-  return null;
+  const d = recordedDate(props);
+  if (!d) return null;
+  // A month without a day sits in the middle of its month.
+  return d.month ? { t: d.year + (d.month - 1) / 12 + ((d.day ?? 15) - 1) / 365, precise: true } : { t: d.year, precise: false };
 }
 const SUBJECT_ORDER: Record<string, number> = { project: 0, organisation: 1, person: 2, place: 3, funder: 4 };
 

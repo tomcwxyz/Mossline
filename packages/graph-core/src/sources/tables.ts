@@ -26,6 +26,8 @@ export interface SourceTable {
   merged?: { column: number; from: number; to: number }[];
   /** For each row, the columns filled in from the row above (see same-as-above.ts). */
   carried?: number[][];
+  /** Which comes first in dates such as 01/04/2024, when a person has said (see dates.ts). */
+  dateOrder?: "dmy" | "mdy";
 }
 
 const MAX_COLUMNS = 400;
