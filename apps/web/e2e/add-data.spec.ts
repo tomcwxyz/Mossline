@@ -286,3 +286,20 @@ test("dates that could go either way say how they were read, and can be changed"
   if(info.project.name.includes("mobile"))return;
   await expect(page.getByRole("img",{name:/Recorded relationships per month: Mar 2024 1, May 2024 1/})).toBeVisible();
 });
+
+test("a new map names what stands out in it",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"spend.csv",mimeType:"text/csv",
+    buffer:Buffer.from("Date,Supplier,Amount\n13/04/2024,Acorn Print,£120\n14/04/2024,Fern Foods,£340\n15/04/2024,Acorn Print,£300\n02/05/2024,Tide House,tbc\n")});
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  const panel=page.getByLabel("What Mossy found");
+  await expect(panel).toContainText("Acorn Print has the biggest total of any supplier");
+  await expect(panel).toContainText("£420 of £760 (55%) across 2 payments, added up from “Amount”. 1 row has no amount Mossy could read.");
+  await expect(panel).toContainText("April 2024 was the busiest month");
+  const issues=await new AxeBuilder({page}).include(".ml-findings").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations).toEqual([]);
+  await panel.getByRole("button",{name:/Explore Acorn Print/}).click();
+  await expect(page.locator(".ml-inspector h2")).toHaveText("Acorn Print");
+});

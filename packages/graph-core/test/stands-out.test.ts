@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { applySources, junctionGroups, moneyIn, parseGraphDocument, readDelimited, recogniseTable, standsOut, type GraphDocument } from "../src/index";
+
+const map = (...files: string[]) => files.reduce<GraphDocument | null>((base, text, i) => {
+  const table = readDelimited("f" + i + ".csv", text);
+  return applySources([{ table, shape: recogniseTable(table)[0].shape, use: "records" }], base).graph;
+}, null)!;
+const point = (g: GraphDocument, id: string) => standsOut(g).find(x => x.id === id);
+
+test("money cells are read exactly or not at all", () => {
+  for (const [v, n] of [["£1,200.50", 1200.5], ["(50.00)", -50], ["-£5", -5], ["£-5", -5], ["12-", -12], ["GBP 40", 40], ["7", 7], [3.5, 3.5]] as const) assert.equal(moneyIn(v), n, String(v));
+  for (const v of ["1,20", "12,50", "1.5k", "tbc", "", "£", "~40", "10 or 20", null]) assert.equal(moneyIn(v), null, String(v));
+});
+test("the biggest supplier total names its column and what couldn't be read", () => {
+  const p = point(map("Date,Supplier,Net,VAT,Gross\n01/04/2024,Acorn Print,£100,£20,£120\n14/04/2024,Fern Foods,£340,£0,£340\n02/05/2024,Acorn Print,£250,£50,£300\n03/05/2024,Tide House,,,tbc\n"), "spending")!;
+  assert.equal(p.heading, "Acorn Print has the biggest total of any supplier");
+  assert.equal(p.detail, "£420 of £760 (55%) across 2 payments, added up from “Gross”. 1 row has no amount Mossy could read.");
+});
+test("exact repeats of a row count once, as they do on the map", () => {
+  const p = point(map("Date,Supplier,Amount\n01/04/2024,Acorn Print,£10\n01/04/2024,Acorn Print,£10\n02/04/2024,Fern Foods,£15\n03/04/2024,Tide House,£2\n"), "spending")!;
+  assert.match(p.heading, /^Fern Foods/);
+  assert.match(p.detail, /^£15 of £27 /);
+});
+test("refunds are taken off, and no share is claimed", () => {
+  const p = point(map("Date,Supplier,Amount\n01/04/2024,Acorn Print,£100\n02/04/2024,Acorn Print,(£30)\n03/04/2024,Fern Foods,£20\n"), "spending")!;
+  assert.equal(p.detail, "£70 across 2 payments, added up from “Amount”. 1 refund or other minus figure in this data is taken off.");
+});
+test("a catch-all name is never the biggest supplier, and currencies are not mixed", () => {
+  const p = point(map("Date,Supplier,Amount\n01/04/2024,Redacted,£900\n02/04/2024,Acorn Print,£100\n03/04/2024,Fern Foods,£20\n04/04/2024,Quay Works,€5000\n"), "spending")!;
+  assert.match(p.heading, /^Acorn Print/);
+  assert.match(p.detail, /^£100 of £1,020 \(10%\) across 1 payment, .* “Redacted” has more, but isn't one named supplier\. 1 payment with a different or unclear currency isn't counted\.$/);
+});
+test("amounts from different kinds of column are not added together", () => {
+  const p = point(map("Date,Supplier,Gross\n01/04/2024,Acorn Print,120\n02/04/2024,Fern Foods,20\n03/04/2024,Tide House,20\n", "Date,Supplier,Net\n01/06/2024,Fern Foods,999\n"), "spending")!;
+  assert.equal(p.detail, "120 of 160 (75%) across 1 payment, added up from “Gross”. 1 payment from files without a “Gross” column isn't counted.");
+});
+test("a tie, or a sliver of the whole, doesn't stand out", () => {
+  assert.equal(point(map("Date,Supplier,Amount\n01/04/2024,Acorn Print,£10\n02/04/2024,Fern Foods,£10\n03/04/2024,Tide House,£2\n"), "spending"), undefined);
+  assert.equal(point(map("Date,Supplier,Amount\n" + Array.from({ length: 90 }, (_, i) => "01/04/2024,Supplier " + i + ",£" + (100 + i)).join("\n")), "spending"), undefined);
+});
+test("the funder who gave the most", () => {
+  const p = point(map("Funder,Recipient,Amount,Award Date\nBright Fund,Mill Shed,£10,2024-04-25\nMoor Fund,Mill Shed,£50,2024-05-25\nMoor Fund,Tide House,£20,2024-05-26\n"), "funding")!;
+  assert.deepEqual([p.heading, p.detail], ["Moor Fund gave the most", "£70 of £80 (88%) across 2 funding records."]);
+});
+const net = (links: [string, string, boolean?][]) => parseGraphDocument({ version: 1, title: "t",
+  nodes: [...new Set(links.flatMap(l => [l[0], l[1]]))].map(id => ({ id, label: id.toUpperCase(), type: "organisation", tags: [] })),
+  edges: links.map(([source, target, inferred], i) => ({ id: "e" + i, source, target, type: "works with", ...(inferred ? { inferred } : {}) })) });
+const ring = (n: string, k: number) => Array.from({ length: k }, (_, i) => [n + i, n + (i + 1) % k] as [string, string]);
+test("the only link between two groups, and not when another link exists", () => {
+  const g = net([...ring("a", 6), ...ring("b", 5), ["a0", "x"], ["x", "b0"]]);
+  assert.deepEqual(junctionGroups(g).map(j => [j.nodeId, j.groupSizes]).sort(), [["a0", [6, 5]], ["b0", [7, 4]], ["x", [6, 5]]]);
+  assert.match(point(g, "bridge")!.detail, /^Without it, a group of 6 records and one of 5 would have no recorded connection\./);
+  assert.equal(point(net([...ring("a", 6), ...ring("b", 5), ["a0", "x"], ["x", "b0"], ["a3", "b3"]]), "bridge"), undefined);
+  assert.ok(point(net([...ring("a", 6), ...ring("b", 5), ["a0", "x"], ["x", "b0"], ["a3", "b3", true]]), "bridge"), "a suggested link is not a recorded one");
+  assert.equal(point(net([["hub", "a"], ["hub", "b"], ["hub", "c"], ["hub", "d"]]), "bridge"), undefined, "a star has no groups");
+});
+test("the busiest month counts rows once and says what has no month", () => {
+  const links = (dates: string[]) => map("From,To,Relationship,Date\n" + dates.map((d, i) => "Group " + i + ",Group " + (i + 1) + ",helped," + d).join("\n") + "\n");
+  assert.deepEqual([point(links(["2024-04-01", "2024-04-02", "2024-04-09", "2024-04-10", "2024-05-01", "2024-06-01", "2024"]), "time")].map(p => [p!.heading, p!.detail]),
+    [["April 2024 was the busiest month", "4 of 6 dated entries. Next were several months, with 1 each. 1 more has only a year."]]);
+  assert.equal(point(links(["2024-04-01", "2024-04-02", "2024-05-01", "2024-05-02"]), "time"), undefined, "level months");
+  const paid = map("Date,Supplier,Amount,Project\n" + ["01/04/2024", "02/04/2024", "13/04/2024", "01/05/2024"].map((d, i) => d + ",Supplier " + i + "," + (i + 1) + ",Kitchen").join("\n"));
+  assert.equal(point(paid, "time")!.detail, "3 of 4 dated payments. Next was May 2024, with 1.");
+});
+test("the most connected is named only when few share it", () => {
+  assert.equal(point(net([["h", "a"], ["h", "b"], ["h", "c"], ["a", "b"]]), "connections")!.heading, "H has the most connections");
+  assert.equal(point(net(ring("a", 6)), "connections"), undefined);
+});

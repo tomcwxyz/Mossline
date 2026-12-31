@@ -163,7 +163,7 @@ test("yearly figures are drawn in the record panel, with gaps left as gaps",asyn
   await review(page,"wards.csv",Buffer.from("Ward,Indicator,2019,2020,2021,2022\nDalston,Low income (%),31.2,33.0,..,30.8\nHarringay,Low income (%),25.0,26.1,25.2,24.4\n"),true);
   await page.getByRole("button",{name:"Preview my map"}).click();
   await expect(page.getByRole("region",{name:"Unsaved map preview"})).toBeVisible();
-  await page.getByRole("button",{name:/Explore this record/}).click();
+  await page.getByRole("button",{name:/Explore Low income/}).click();
   await expect(page.locator(".ml-inspector h2")).toHaveText("Low income (%)");
   const figures=page.getByRole("region",{name:"Figures by year"});
   await expect(figures.getByRole("listitem")).toHaveCount(2);

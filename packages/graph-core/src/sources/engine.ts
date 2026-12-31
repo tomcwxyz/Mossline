@@ -104,6 +104,9 @@ function fieldsFor(spec: RecordTemplate["fields"], headings: string[], row: stri
   return out;
 }
 
+/** £ and € say which currency they are; $ could be several. */
+const signOf = (amount: string) => amount.includes("£") ? "GBP" : amount.includes("€") ? "EUR" : "";
+
 /** Read every planned table and join the result into `base` (or a new map). */
 export function applySources(plans: PlannedTable[], base: GraphDocument | null, title = "Imported data"): SourceResult {
   const drafts: Draft[] = [];
@@ -223,7 +226,7 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
         if (!g) continue;
         const from = local.get(g.from), to = local.get(g.to);
         if (from === undefined || to === undefined) continue;
-        drafts[n].grant = { from, to, amount: render(g.amount, row, index), currency: render(g.currency, row, index),
+        drafts[n].grant = { from, to, amount: render(g.amount, row, index), currency: render(g.currency, row, index) || signOf(render(g.amount, row, index)),
           date: render(g.date, row, index), readAs: readAs(render(g.date, row, index)), programme: render(g.programme, row, index) };
       }
       const madeLinks: number[] = [];

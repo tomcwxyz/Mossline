@@ -164,6 +164,10 @@ export interface StructuralJunction {
  * Each recorded undirected adjacency is visited a constant number of times.
  */
 export function findStructuralJunctions(graph: GraphDocument): StructuralJunction[] {
+  return junctionGroups(graph).map(({nodeId,degree,separatedGroups})=>({nodeId,degree,separatedGroups}));
+}
+/** The same junctions, with how many records each separated group holds, largest first. */
+export function junctionGroups(graph: GraphDocument): (StructuralJunction & { groupSizes: number[] })[] {
   const adjacent=new Map(graph.nodes.map(node=>[node.id,new Set<string>()]));
   for(const edge of graph.edges){
     if(edge.inferred||edge.source===edge.target)continue;
@@ -174,11 +178,13 @@ export function findStructuralJunctions(graph: GraphDocument): StructuralJunctio
   const discovered=new Map<string,number>(),low=new Map<string,number>();
   const parent=new Map<string,string>(),children=new Map<string,number>();
   const separatingChildren=new Map<string,number>();
-  const result:StructuralJunction[]=[];
+  const result:(StructuralJunction&{groupSizes:number[]})[]=[];
+  const size=new Map<string,number>(),cutSizes=new Map<string,number[]>();
   let tick=0;
   for(const root of adjacent.keys()){
     if(discovered.has(root))continue;
     discovered.set(root,++tick);low.set(root,tick);
+    const firstOfPart=result.length;
     const stack:Frame[]=[{id:root,next:0,adjacent:[...(adjacent.get(root)??[])]}];
     while(stack.length){
       const frame=stack[stack.length-1];
@@ -198,16 +204,25 @@ export function findStructuralJunctions(graph: GraphDocument): StructuralJunctio
       const ancestor=parent.get(frame.id);
       if(ancestor){
         low.set(ancestor,Math.min(low.get(ancestor)!,low.get(frame.id)!));
-        if(low.get(frame.id)!>=discovered.get(ancestor)!)
+        size.set(ancestor,(size.get(ancestor)??1)+(size.get(frame.id)??1));
+        if(low.get(frame.id)!>=discovered.get(ancestor)!){
+          const cuts=cutSizes.get(ancestor);
+          if(cuts)cuts.push(size.get(frame.id)??1);else cutSizes.set(ancestor,[size.get(frame.id)??1]);
           separatingChildren.set(ancestor,(separatingChildren.get(ancestor)??0)+1);
+        }
       }
       const isRoot=!parent.has(frame.id);
       const childCount=children.get(frame.id)??0;
       const cutCount=separatingChildren.get(frame.id)??0;
       if((isRoot&&childCount>1)||(!isRoot&&cutCount>0)){
         result.push({nodeId:frame.id,degree:adjacent.get(frame.id)?.size??0,
-          separatedGroups:isRoot?childCount:cutCount+1});
+          separatedGroups:isRoot?childCount:cutCount+1,groupSizes:cutSizes.get(frame.id)??[]});
       }
+    }
+    // Whatever isn't below a junction is the group on its other side.
+    for(const item of result.slice(firstOfPart)){
+      const above=(size.get(root)??1)-1-item.groupSizes.reduce((sum,n)=>sum+n,0);
+      item.groupSizes=[...item.groupSizes,...(above>0?[above]:[])].sort((a,b)=>b-a);
     }
   }
   return result.sort((a,b)=>b.separatedGroups-a.separatedGroups||
