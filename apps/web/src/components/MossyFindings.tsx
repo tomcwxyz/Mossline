@@ -17,7 +17,7 @@ export function MossyFindings({graph,onPick,onLens,onBrowse,toCheck,onTidy}:{
   // Lead with the strongest evidence for this particular dataset, not a fixed list.
   // The same source observation must never appear twice.
   const lead=report.findings.find(item=>item.lens===report.recommended)??report.findings[0]!;
-  const remaining=report.findings.filter(item=>item.id!==lead.id).slice(0,3);
+  const remaining=report.findings.filter(item=>item.id!==lead.id).slice(0,4);
   const sources=useMemo(()=>{
     const files=new Map<string,{records:number;links:number}>();
     const entry=(file:string)=>{if(!files.has(file))files.set(file,{records:0,links:0});return files.get(file)!;};

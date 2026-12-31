@@ -16,7 +16,7 @@ import { GraphCanvas, type LabelDensity, type NetworkLayout } from "./GraphCanva
 import {StartScreen} from "./StartScreen";
 import { MOSSY_EXAMPLES, isMossyExample, type MossyExampleId } from "../data/mossy-examples";
 import {richLabExample} from "../lib/throw-lab-examples";
-import {mossyOverview} from "../lib/mossy-findings";
+import {recommendedLens} from "../lib/mossy-findings";
 import type {AtlasLens} from "@mossline/graph-core";
 import {FieldAtlasWorkspace} from "./FieldAtlasWorkspace";
 import {AddData,type AddTarget} from "./AddData";
@@ -600,7 +600,7 @@ export function MapStudio() {
     }catch(error){
       return error instanceof Error?error.message:"Could not save in this browser's storage.";
     }
-    setPreferredLens(mossyOverview(proposed).recommended);
+    setPreferredLens(recommendedLens(proposed));
     setAtlasMessage((target==="new"?"Created ‘"+proposed.title+"’. ":"")+summary);
     if(addData?.from!=="studio"){setFieldAtlasOpen(true);}
     window.scrollTo(0,0);
@@ -611,7 +611,7 @@ export function MapStudio() {
   function previewAddedData(source:GraphDocument,title:string,summary:string,added:Edit[]){
     if(!addData)return;
     setPreviewMap({source:{...source,title:title.slice(0,100)},from:addData.from,summary,edits:added.reduce(recordEdit,emptyEdits())});
-    setPreferredLens(mossyOverview(source).recommended);
+    setPreferredLens(recommendedLens(source));
     setFieldAtlasOpen(true);
     setExperienceSpace("studio");
     setAddData(null);
@@ -630,7 +630,7 @@ export function MapStudio() {
       return "This browser already holds "+MAX_LOCAL_MAPS+" maps. Export and remove one before keeping this preview.";
     // Calculate the completed view before writing anything. Once the library
     // references the new map, no failure in presentation should roll it back.
-    const lens=mossyOverview(applyEdits(source,layer).graph).recommended;
+    const lens=recommendedLens(applyEdits(source,layer).graph);
     const id=crypto.randomUUID();
     const result=await persistPreview(source,layer,id,{
       storage:window.localStorage,

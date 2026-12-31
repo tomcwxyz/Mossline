@@ -218,3 +218,14 @@ benefits.
 - Live lookups from the Charity Commission or Companies House APIs.
 - Saving a person's adjusted shape for reuse.
 - Older `.xls` workbooks (save as `.xlsx` or CSV).
+
+## What stands out
+
+When a map opens, `packages/graph-core/src/stands-out.ts` names what is
+particular to it: the supplier with the biggest total, who gave or received the
+most, a record that is the only link between two groups, the busiest month or
+year, the most connected record and the most common tag. Each is a sum or count
+over recorded rows. Nothing is said when the data is thin or nothing is clearly
+ahead. A money total names the column it added up (tax-inclusive first), counts
+exact repeats once, never mixes currencies or kinds of column, and says how many
+rows it had to leave out.

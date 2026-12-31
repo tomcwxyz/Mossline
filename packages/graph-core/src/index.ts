@@ -49,5 +49,6 @@ export * from "./grant-links";
 export * from "./systems";
 export * from "./edits";
 export * from "./matching";
+export * from "./stands-out";
 export * from "./shared-edits";
 export * from "./stories";

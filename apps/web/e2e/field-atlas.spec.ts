@@ -46,7 +46,10 @@ test("discoveries remain accessible after following an interesting record",async
   await expect(panel.locator(".ml-findings-recommend h3")).toBeVisible();
   // The recommended Funding view may not pick a record. Select a finding
   // that explicitly has one, then verify that the way back is visible.
-  await panel.getByRole("button",{name:"Explore this record"}).click();
+  const button=panel.getByRole("button",{name:/^Explore (?!places|time|themes|funding)/}).first();
+  const named=(await button.innerText()).replace(/^Explore | →$/g,"");
+  await button.click();
+  await expect(page.locator(".ml-inspector h2")).toHaveText(named);
   await expect(page.locator(".ml-inspector h2")).not.toHaveText("What Mossy found");
   await page.getByRole("button",{name:"Back to findings"}).click();
   await expect(panel.getByRole("heading",{name:"What Mossy found"})).toBeVisible();
