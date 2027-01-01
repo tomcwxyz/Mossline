@@ -498,7 +498,7 @@ export function AddData({ base, answers = NO_ANSWERS, editor = "you", baseTitle,
                 {t.openingRows.length > 1 && (!match.builtIn || t.above.length > 0) && <label className="ml-add-field"><span>Headings are on</span>
                   <select value={t.headingRow ?? ""} disabled={!!busy} onChange={e => chooseHeadings(t.name, Number(e.target.value))}>
                     {t.openingRows.map(r => <option key={r.n} value={r.n}>Row {r.n}: {r.text}</option>)}</select></label>}
-                {t.dates && (shape.links.length > 0 || shape.records.some(r => r.grant)) && <label className="ml-add-field">
+                {t.dates && (shape.links.length > 0 || shape.records.some(r => r.grant || r.fields === "row")) && <label className="ml-add-field">
                   <span>{t.dates.how === "mixed" ? "Dates are written both ways. Read the unclear ones with" : t.dates.how === "assumed" ? "Dates don't say which comes first. Read them with" : "Dates have"}</span>
                   <select value={t.dates.order} onChange={e => readDates(t.name, e.target.value as DateOrder)}>
                     {(["dmy", "mdy"] as const).map(o => <option key={o} value={o}>{o === "dmy" ? "The day first" : "The month first"}: {t.dates!.example} is {inWords(t.dates!.example, o)}</option>)}</select></label>}

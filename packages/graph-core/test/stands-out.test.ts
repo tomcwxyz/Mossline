@@ -90,3 +90,36 @@ test("every point's rows are recorded, unrepeated and as many as it says", () =>
   }
   for (const id of ["bridge", "funding", "time"]) assert.ok(seen.has(id), id);
 });
+const on = (today: string, ...files: string[]) => standsOut(map(...files), undefined, new Date(today)).find(x => x.id === "change");
+/** One dated event for each month listed, such as "2023-04". */
+const events = (...months: string[]) => "Event,Date\n" + months.map((m, i) => "Event " + m + " " + i + "," + m + "-10").join("\n") + "\n";
+const every = (from: number, to: number, times = 1) => Array.from({ length: to - from + 1 }, (_, i) => from + i).flatMap(m => Array<string>(times).fill(Math.floor(m / 12) + "-" + String(m % 12 + 1).padStart(2, "0")));
+const at = (y: number, m: number) => y * 12 + m - 1;
+test("a year is compared with the one before when a file covers both", () => {
+  const p = on("2026-06-01", events(...every(at(2022, 12), at(2023, 12)), ...every(at(2024, 1), at(2025, 1), 2)))!;
+  assert.deepEqual([p.heading, p.detail], ["More dated entries in 2024 than in 2023", "24, up from 12. Only years your files cover from start to end are compared."]);
+  assert.equal(p.rows.length, 36);
+  assert.deepEqual(p.left.map(l => [l.why, l.rows.length]), [["Dated outside these two years", 3]]);
+});
+test("a part-finished year, or a year still to end, is never a change", () => {
+  const months = [...every(at(2022, 12), at(2023, 12), 2), ...every(at(2024, 1), at(2024, 6))];
+  assert.equal(on("2026-06-01", events(...months)), undefined, "the file stops in June");
+  assert.equal(on("2026-06-01", events(...months, "2034-06")), undefined, "a slip ten years out doesn't stretch it");
+  assert.equal(on("2024-09-01", events(...every(at(2022, 12), at(2023, 12), 2), ...every(at(2024, 1), at(2025, 1)))), undefined, "planned dates don't finish the year");
+  assert.equal(on("2026-06-01", events(...every(at(2022, 12), at(2025, 1)))), undefined, "level years");
+});
+test("a file that only starts in the later year is left out and listed", () => {
+  const long = events(...every(at(2022, 12), at(2023, 12)), ...every(at(2024, 1), at(2025, 1)));
+  assert.equal(on("2026-06-01", long, events(...every(at(2024, 1), at(2024, 12), 3)).replaceAll("Event 2", "Visit 2")), undefined);
+  const p = on("2026-06-01", events(...every(at(2022, 12), at(2023, 12), 2), ...every(at(2024, 1), at(2025, 1))), events(...every(at(2024, 1), at(2024, 12), 3)).replaceAll("Event 2", "Visit 2"))!;
+  assert.match(p.detail, /^12, down from 24\./);
+  assert.deepEqual(p.left.map(l => [l.why, l.rows.length]), [["From files that don't cover both years", 36], ["Dated outside these two years", 3]]);
+});
+test("spending by month joins up, in years from April, unless a month is missing", () => {
+  const file = (m: string, n: number) => "Date,Supplier,Amount\n" + Array.from({ length: n }, (_, i) => m + "-0" + (i + 1) + "," + (m < "2024-04" ? ["Acorn Print", "Fern Foods"] : ["Acorn Print", "Tide House", "Quay Works"])[i] + ",£10").join("\n") + "\n";
+  const files = every(at(2023, 4), at(2025, 3)).map(m => file(m, m < "2024-04" ? 2 : 3));
+  const p = on("2026-06-01", ...files)!;
+  assert.equal(p.heading, "More payments in 2024/25 than in 2023/24");
+  assert.equal(p.detail, "36, up from 24. 2 supplier names appear only in 2024/25, and 1 only in 2023/24. Years here run from April to March. Only years your files cover from start to end are compared.");
+  assert.equal(on("2026-06-01", ...files.filter((_, i) => i !== 5)), undefined);
+});

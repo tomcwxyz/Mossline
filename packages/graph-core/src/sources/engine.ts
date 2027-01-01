@@ -267,6 +267,13 @@ export function applySources(plans: PlannedTable[], base: GraphDocument | null, 
             id: "src:" + shape.id + ":" + encodeURIComponent(table.file) + ":" + recordNumber + ":" + li + ":" + ti });
         });
       });
+      // A plain list has no link to hold its date, so the record does.
+      if (!madeLinks.some(l => writtenDate(links[l].fields ?? {}))) for (const n of made) {
+        const d = drafts[n];
+        if (d.template.fields !== "row" || d.grant || d.template.list) continue;
+        const when = readAs(writtenDate(d.fields ?? {}));
+        if (when) d.properties[DATE_READ_AS] = when;
+      }
       if (!made.length && !madeLinks.length) {
         const nameColumn = templateColumns((shape.records.find(t => t.fields === "row") ?? shape.records[0])?.label).find(c => index.has(normaliseHeading(c)));
         skip(row.every(c => !c.trim()) ? "Blank row" : unnamed && nameColumn ? "No name in the “" + nameColumn + "” column"

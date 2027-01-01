@@ -81,12 +81,18 @@ export function tableDates(table: SourceTable): TableDates | null {
   return dayFirst || monthFirst ? { order: dayFirst ? "dmy" : "mdy", how: "shown", example } : { order: "dmy", how: "assumed", example };
 }
 
-const KEYS = ["awarddate", "dateawarded", "date", "startdate", "fundingdate", "year"];
+const KEYS = ["awarddate", "dateawarded", "date", "startdate", "fundingdate", "eventdate", "dateofevent", "sessiondate", "meetingdate", "activitydate", "when", "year"];
 const keyOf = (k: string) => k.toLowerCase().replace(/[^a-z]/g, "");
-/** The date a link carries, as its source wrote it. */
+/** The date a link or record carries, as its source wrote it. */
 export function writtenDate(properties: Record<string, unknown>): string {
   const byKey = new Map(Object.entries(properties).map(([k, v]) => [keyOf(k), v]));
   for (const k of KEYS) { const v = byKey.get(k); if (typeof v === "string" && v.trim()) return v.trim(); }
+  return "";
+}
+/** The source's own name for the column a date comes from. */
+export function writtenDateColumn(properties: Record<string, unknown>): string {
+  const byKey = new Map(Object.entries(properties).map(([k, v]) => [keyOf(k), [k, v] as const]));
+  for (const k of KEYS) { const at = byKey.get(k); if (at && (typeof at[1] === "number" || typeof at[1] === "string" && at[1].trim())) return at[0]; }
   return "";
 }
 /** When something happened, as precisely as its source says and no more. */

@@ -1,4 +1,4 @@
-import {fundingFlows,isRecorded,placedCoordinates,recordedYear,standsOut,type AtlasLens,type GraphDocument} from "@mossline/graph-core";
+import {fundingFlows,isRecorded,ownDates,placedCoordinates,recordedYear,standsOut,type AtlasLens,type GraphDocument} from "@mossline/graph-core";
 import {spatialConnections} from "./spatial-connections";
 
 export type MossyFinding={
@@ -30,7 +30,8 @@ export function mossyOverview(graph:GraphDocument,closer=true):MossyOverview {
   const approximatePlaces=placed.filter(x=>x.position?.approximate).length;
   const spatial=spatialConnections(graph);
   const flows=fundingFlows(graph);
-  const years=recorded.map(recordedYear).filter((v):v is number=>v!==null);
+  const own=[...ownDates(graph).dates.values()];
+  const years=[...recorded.map(recordedYear).filter((v):v is number=>v!==null),...own.map(d=>d.when.year)];
   const distinctYears=[...new Set(years)].sort((a,b)=>a-b);
   const themes=new Map<string,number>();
   for(const node of graph.nodes)for(const tag of new Set(node.tags)){
@@ -39,8 +40,8 @@ export function mossyOverview(graph:GraphDocument,closer=true):MossyOverview {
   // What is particular to this data comes first; the general pictures below fill in where nothing stands out.
   const findings:MossyFinding[]=(closer?standsOut(graph,flows):[]).map(({id,heading,detail,recordId,name,rows,rowsAre})=>({id,heading,detail,
     rows:rows.length===1?"the "+rowsAre[0]:"the "+rows.length.toLocaleString("en-GB")+" "+rowsAre[1],
-    lens:id==="funding"?"funding":id==="time"?"timeline":id==="themes"?"themes":"network",
-    ...(recordId?{recordId}:{}),label:id==="time"?"Explore time":id==="themes"?"Explore themes":"Explore "+name}));
+    lens:id==="funding"?"funding":id==="time"||id==="change"?"timeline":id==="themes"?"themes":"network",
+    ...(recordId?{recordId}:{}),label:id==="time"?"Explore time":id==="change"?"Explore these years":id==="themes"?"Explore themes":"Explore "+name}));
   const missing=(id:string)=>!findings.some(f=>f.id===id);
   if(missing("connections")&&!findings.some(f=>f.recordId)&&recorded.length>=2){
     let top=graph.nodes[0]!;
@@ -70,9 +71,9 @@ export function mossyOverview(graph:GraphDocument,closer=true):MossyOverview {
         " Missing locations are never guessed from names.",
       lens:"map",label:"Explore places"});
   }
-  if(missing("time")&&distinctYears.length>=2){
+  if(missing("time")&&missing("change")&&distinctYears.length>=2){
     findings.push({id:"time",heading:"A story across time",
-      detail:years.length+" recorded relationships carry a year, from "+distinctYears[0]+" to "+distinctYears[distinctYears.length-1]+
+      detail:years.length+(own.length?" dated entries are recorded, from ":" recorded relationships carry a year, from ")+distinctYears[0]+" to "+distinctYears[distinctYears.length-1]+
         ". Explore when things were recorded, without inventing missing dates.",
       lens:"timeline",label:"Explore time"});
   }
@@ -90,6 +91,8 @@ export function mossyOverview(graph:GraphDocument,closer=true):MossyOverview {
   const recommended:AtlasLens=flows.length>=8?"funding":
     located.length>=10&&located.length>=Math.ceil(graph.nodes.length*.25)?"map":
     distinctYears.length>=3&&years.length>=Math.max(5,Math.ceil(recorded.length*.6))?"timeline":
+    // A plain list of dated rows has little to join up, and its dates are what it says.
+    fewRelationships&&own.length>=5&&own.length*2>=graph.nodes.length?"timeline":
     fewRelationships&&hasUsefulThemes?"themes":"network";
   if(!findings.length)findings.push({id:"records",heading:"Start with the records",
     detail:graph.nodes.length+" records were recognised. No source-recorded relationships are available yet. You can browse records or add a connection.",
