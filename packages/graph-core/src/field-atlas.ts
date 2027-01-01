@@ -1,4 +1,5 @@
 import { recordedDate } from "./dates";
+import { ownDates } from "./own-dates";
 import { readAtlasLocation } from "./geography";
 import type { GraphDocument, GraphEdge, GraphNode, NodeType } from "./schema";
 import { fundingAwards } from "./funding";
@@ -110,9 +111,13 @@ export function projectAtlas(graph: GraphDocument, filters: AtlasFilters): Atlas
       (filters.toYear === undefined || year <= filters.toYear);
   });
   // Time filter controls qualifying relationships, retaining endpoints of those
-  // relationships; no silent inference about node lifetime.
-  const filteredNodeIds = filters.fromYear === undefined && filters.toYear === undefined ?
-    matching : new Set(edges.flatMap(e=>[e.source,e.target]));
+  // relationships, and records whose own date qualifies; no silent inference
+  // about node lifetime.
+  const timed = filters.fromYear !== undefined || filters.toYear !== undefined;
+  const filteredNodeIds = !timed ? matching : new Set(edges.flatMap(e=>[e.source,e.target]));
+  if (timed) for (const [id, d] of ownDates({...graph, nodes: graph.nodes.filter(n=>matching.has(n.id)), edges: allEdges}).dates)
+    if ((filters.fromYear === undefined || d.when.year >= filters.fromYear) &&
+        (filters.toYear === undefined || d.when.year <= filters.toYear)) filteredNodeIds.add(id);
   const nodes = graph.nodes.filter(n=>filteredNodeIds.has(n.id));
   return {graph:{...graph,nodes,edges},
     totalNodes:graph.nodes.length,totalEdges:graph.edges.length,

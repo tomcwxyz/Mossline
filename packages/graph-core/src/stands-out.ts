@@ -1,5 +1,6 @@
 import { junctionGroups } from "./analysis";
-import { recordedDate, writtenDate } from "./dates";
+import { recordedDate, writtenDate, type ReadDate } from "./dates";
+import { ownDates } from "./own-dates";
 import { fundingFlows, type FundingFlow } from "./field-atlas";
 import type { GraphDocument, GraphEdge, GraphNode } from "./schema";
 
@@ -10,7 +11,7 @@ import type { GraphDocument, GraphEdge, GraphNode } from "./schema";
  * what the files hold, never why, and never that a record is important.
  */
 export interface StandOut {
-  id: "spending" | "funding" | "bridge" | "time" | "connections" | "themes"; heading: string; detail: string; recordId?: string; name?: string;
+  id: "spending" | "funding" | "bridge" | "time" | "change" | "connections" | "themes"; heading: string; detail: string; recordId?: string; name?: string;
   /** Exactly what was counted or added up, so anyone can check it. */
   rows: EvidenceRow[];
   /** What one of those is called, and several. */
@@ -170,29 +171,106 @@ function bridgeStandOut(graph: GraphDocument, byId: Map<string, GraphNode>, reco
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-function timeStandOut(byId: Map<string, GraphNode>, recorded: GraphEdge[], payments: Set<string>, isRow: (n: GraphNode) => boolean, what: string): StandOut | null {
-  // One row can make several links; it happened once.
-  const seen = new Map<string, EvidenceRow>(), years = new Map<string, EvidenceRow[]>(), months = new Map<string, EvidenceRow[]>(), yearOnly: EvidenceRow[] = [];
-  const put = (m: Map<string, EvidenceRow[]>, k: string, r: EvidenceRow) => { const list = m.get(k); if (list) list.push(r); else m.set(k, [r]); };
+/** Something a row dates, once however many links the row makes. */
+interface Dated { row: EvidenceRow; when: ReadDate; file: string; shape: string; names: string[] }
+function datedRows(graph: GraphDocument, byId: Map<string, GraphNode>, recorded: GraphEdge[], payments: Set<string>, isRow: (n: GraphNode) => boolean): Dated[] {
+  const seen = new Map<string, Dated>();
   for (const e of recorded) {
-    const d = recordedDate(e.properties);
-    if (!d) continue;
-    const row = payments.has(e.source) ? e.source : e.origin?.recordNumber ? (e.origin.fileName ?? "") + "\u0000" + e.origin.recordNumber : e.id;
-    const before = seen.get(row);
-    if (before) { before.edgeIds.push(e.id); continue; }
+    const when = recordedDate(e.properties);
+    if (!when) continue;
+    const key = payments.has(e.source) ? e.source : e.origin?.recordNumber ? (e.origin.fileName ?? "") + "\u0000" + e.origin.recordNumber : e.id;
     const own = [e.source, e.target].find(id => isRow(byId.get(id)!)), written = writtenDate(e.properties ?? {});
-    const r: EvidenceRow = { ...(own ? { nodeId: own } : {}), edgeIds: [e.id], ...(written ? { value: written } : {}) };
-    seen.set(row, r); put(years, String(d.year), r);
+    const names = [e.source, e.target].filter(id => id !== own), before = seen.get(key);
+    if (before) { before.row.edgeIds.push(e.id); before.names.push(...names); continue; }
+    seen.set(key, { row: { ...(own ? { nodeId: own } : {}), edgeIds: [e.id], ...(written ? { value: written } : {}) }, when, names,
+      file: e.origin?.system === "edit" ? "\u0000edit" : e.origin?.fileName ?? "", shape: e.origin?.shape ?? "" });
+  }
+  for (const [id, d] of ownDates(graph).dates) {
+    const o = byId.get(id)!.origin;
+    seen.set("own\u0000" + id, { row: { nodeId: id, edgeIds: [], value: d.written }, when: d.when, names: [],
+      file: o?.system === "edit" ? "\u0000edit" : o?.fileName ?? "", shape: o?.shape ?? "" });
+  }
+  return [...seen.values()];
+}
+const nouns = (what: string): [string, string] => what === "entry" ? ["entry", "entries"] : [what, what + "s"];
+
+function timeStandOut(rows: Dated[], what: string): StandOut | null {
+  const years = new Map<string, EvidenceRow[]>(), months = new Map<string, EvidenceRow[]>(), yearOnly: EvidenceRow[] = [];
+  const put = (m: Map<string, EvidenceRow[]>, k: string, r: EvidenceRow) => { const list = m.get(k); if (list) list.push(r); else m.set(k, [r]); };
+  for (const { row: r, when: d } of rows) {
+    put(years, String(d.year), r);
     if (d.month) put(months, MONTHS[d.month - 1] + " " + d.year, r); else yearOnly.push(r);
   }
-  const dated = seen.size, withMonth = dated - yearOnly.length;
+  const dated = rows.length, withMonth = dated - yearOnly.length;
   const byMonth = years.size <= 3 && withMonth * 5 >= dated * 4, of = byMonth ? withMonth : dated;
   const kept = byMonth ? months : years, order = [...kept].map(([k, r]) => [k, r.length] as const).sort((a, b) => b[1] - a[1]);
   if (order.length < 2 || order[0][1] < 3 || order[0][1] === order[1][1] || order[0][1] < 1.5 * of / order.length) return null;
-  return { id: "time", rows: kept.get(order[0][0])!, rowsAre: what === "entry" ? ["entry", "entries"] : [what, what + "s"],
+  return { id: "time", rows: kept.get(order[0][0])!, rowsAre: nouns(what),
     left: byMonth && yearOnly.length ? [{ why: "Only a year, so no month to count under", rows: yearOnly }] : [], heading: order[0][0] + " was the busiest " + (byMonth ? "month" : "year"),
     detail: order[0][1].toLocaleString("en-GB") + " of " + count(of, "dated " + what, "dated " + (what === "entry" ? "entries" : what + "s")) + ". Next " + (order[2]?.[1] === order[1][1] ? "were several " + (byMonth ? "months" : "years") : "was " + order[1][0]) + ", with " + order[1][1].toLocaleString("en-GB") + (order[2]?.[1] === order[1][1] ? " each" : "") + "." +
       (byMonth && dated > withMonth ? " " + count(dated - withMonth, "more has", "more have") + " only a year." : "") };
+}
+
+/**
+ * One year against the year before, only where the same file covers both from
+ * start to end: a file that stops in June, or one that only starts this year,
+ * would otherwise look like a change. Years run from January, or from April
+ * when only that gives two complete ones.
+ */
+function changeStandOut(all: Dated[], what: string, today: Date): StandOut | null {
+  const now = today.getUTCFullYear() * 12 + today.getUTCMonth();
+  // The first and last month a date could fall in: a year alone could be any of its months.
+  const first = (d: Dated) => d.when.year * 12 + (d.when.month ? d.when.month - 1 : 0), last = (d: Dated) => d.when.year * 12 + (d.when.month ? d.when.month - 1 : 11);
+  const files = new Map<string, Dated[]>();
+  for (const d of all) if (d.file !== "\u0000edit" && first(d) <= now) { const f = files.get(d.file); if (f) f.push(d); else files.set(d.file, [d]); }
+  // Spending is often published a month at a time: files that follow on without a gap or an overlap are one run.
+  const runs: Dated[][] = [], spend: { rows: Dated[]; from: number; to: number }[] = [];
+  for (const rows of files.values()) {
+    if (rows.every(d => d.shape === SPENDING && d.when.month)) spend.push({ rows, from: rows.reduce((m, d) => Math.min(m, first(d)), Infinity), to: rows.reduce((m, d) => Math.max(m, last(d)), 0) });
+    else runs.push(rows);
+  }
+  let end = -2, run: Dated[] = [];
+  for (const f of spend.sort((a, b) => a.from - b.from || a.to - b.to)) {
+    if (f.from !== end + 1) { run = []; runs.push(run); }
+    for (const d of f.rows) run.push(d);
+    end = f.to;
+  }
+  for (const start of [0, 3]) {
+    const usable = runs.filter(r => !start || r.every(d => d.when.month));
+    const yearOf = (d: Dated) => Math.floor((first(d) - start) / 12);
+    const covers = (r: Dated[], y: number) => {
+      const a = y * 12 + start, b = a + 11;
+      // A date far outside is more likely a slip than a sign that the file reaches that far.
+      return b < now && r.some(d => last(d) <= a && last(d) >= a - 12) && r.some(d => first(d) >= b && first(d) <= b + 12);
+    };
+    const years = [...new Set(usable.flatMap(r => r.map(yearOf)))].sort((a, b) => b - a);
+    for (const y of years) {
+      const both = usable.filter(r => covers(r, y) && covers(r, y - 1)).flat();
+      const later = both.filter(d => yearOf(d) === y), earlier = both.filter(d => yearOf(d) === y - 1);
+      if (!later.length || !earlier.length || later.length + earlier.length < 6) continue;
+      const name = (n: number) => start ? n + "/" + String((n + 1) % 100).padStart(2, "0") : String(n), [one, many] = nouns(what);
+      // Near-level years are not a change worth pointing at, and an older one would be stale news.
+      const up = later.length - earlier.length;
+      if (Math.abs(up) < 3 || Math.abs(up) * 10 < earlier.length) return null;
+      const counted = new Set([...later, ...earlier]);
+      let who = "";
+      if (what === "payment") {
+        const a = new Set(later.flatMap(d => d.names)), b = new Set(earlier.flatMap(d => d.names));
+        const onlyLater = [...a].filter(x => !b.has(x)).length, onlyEarlier = [...b].filter(x => !a.has(x)).length;
+        who = onlyLater || onlyEarlier ? " " + count(onlyLater, "supplier name appears", "supplier names appear") + " only in " + name(y) + ", and " + onlyEarlier.toLocaleString("en-GB") + " only in " + name(y - 1) + "."
+          : " The same supplier names appear in both.";
+      }
+      const inside = (d: Dated) => yearOf(d) === y || yearOf(d) === y - 1;
+      const out = all.filter(d => !counted.has(d)), partly = out.filter(inside), outside = out.filter(d => !inside(d));
+      return { id: "change", rows: [...later, ...earlier].map(d => d.row), rowsAre: [one, many],
+        left: [...(partly.length ? [{ why: "From files that don't cover both years", rows: partly.map(d => d.row) }] : []),
+          ...(outside.length ? [{ why: "Dated outside these two years", rows: outside.map(d => d.row) }] : [])],
+        heading: (up > 0 ? "More " : "Fewer ") + (what === "entry" ? "dated entries" : many) + " in " + name(y) + " than in " + name(y - 1),
+        detail: later.length.toLocaleString("en-GB") + ", " + (up > 0 ? "up" : "down") + " from " + earlier.length.toLocaleString("en-GB") + "." + who +
+          (start ? " Years here run from April to March." : "") + " Only years your files cover from start to end are compared." };
+    }
+  }
+  return null;
 }
 
 function connectionsStandOut(byId: Map<string, GraphNode>, recorded: GraphEdge[]): StandOut | null {
@@ -219,16 +297,18 @@ function themesStandOut(graph: GraphDocument): StandOut | null {
     detail: "It is on " + top[1].toLocaleString("en-GB") + " of " + count(tagged, "tagged record") + ". Next is “" + next[0] + "”, on " + next[1].toLocaleString("en-GB") + "." };
 }
 
-export function standsOut(graph: GraphDocument, flows: FundingFlow[] = fundingFlows(graph)): StandOut[] {
+export function standsOut(graph: GraphDocument, flows: FundingFlow[] = fundingFlows(graph), today = new Date()): StandOut[] {
   const byId = new Map(graph.nodes.map(n => [n.id, n]));
   const recorded = graph.edges.filter(e => !e.inferred && byId.has(e.source) && byId.has(e.target));
   // Exact repeats of a row are one record on the map, so they are one payment here.
   const payments = new Set<string>();
   const paid = recorded.filter(e => e.origin?.shape === SPENDING && e.type !== TOGETHER && byId.get(e.source)!.origin?.shape === SPENDING && !payments.has(e.source) && !!payments.add(e.source));
   const isRow = (n: GraphNode) => payments.has(n.id) || n.properties?.mosslineFundingGrant === true;
+  const dated = datedRows(graph, byId, recorded, payments, isRow);
+  const what = dated.length && dated.every(d => d.row.nodeId && payments.has(d.row.nodeId)) ? "payment" : "entry";
   const money = [spendingStandOut(byId, paid), fundingStandOut(byId, flows)];
   const found = [...money, bridgeStandOut(graph, byId, recorded, isRow),
-    timeStandOut(byId, recorded, payments, isRow, payments.size && recorded.every(e => payments.has(e.source)) ? "payment" : "entry"), connectionsStandOut(byId, recorded), themesStandOut(graph)]
+    timeStandOut(dated, what), changeStandOut(dated, what, today), connectionsStandOut(byId, recorded), themesStandOut(graph)]
     .filter((x): x is StandOut => !!x);
   // One point about a record is enough: being paid often is also being linked often.
   return found.filter((x, i) => x.id !== "connections" || !found.slice(0, i).some(y => y.recordId === x.recordId));

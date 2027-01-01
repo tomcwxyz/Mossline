@@ -39,6 +39,7 @@ spreadsheet all go through the same engine. There are no separate importers.
      (or the commoner kind), says so on the review screen, and the person can
      change it. The link keeps the date as written, with `Date read as` beside
      it. A date is never made more exact than its source: a month stays a month.
+     In a plain list, where no link carries the date, the record keeps both.
    - **Older text files.** Files that are not UTF-8 are read as Windows text or
      UTF-16, worked out from their bytes (`text.ts`), so accents survive. The
      review says when a file was read as older Windows text.
@@ -176,6 +177,10 @@ rather than drawing every award as a mark:
   places, and adds the rest up as one row rather than leaving them out.
   Phones get ranked bars. Choosing a funder shows its grants by recipient,
   group and place.
+- **Dated records** (`own-dates.ts`). A record's own date goes on the timeline,
+  and in the year filter, unless a link from the same row or with the same date
+  already shows it. A record whose rows give several dates is not placed, and the
+  timeline says so.
 - **Timeline** reads by month when the dates fall within a year or two, and
   busy rows become bars per month (sized by money) instead of one mark per
   grant.
@@ -234,3 +239,10 @@ rows it had to leave out.
 every value, and lists what was left out and why. The rows come from the same
 calculation as the figure, so the two can't disagree. The network picks out the
 same records and links.
+
+One year is compared with the year before only when the same file covers both
+from start to end, judged by dates at or just beyond each end. Monthly spending
+files that follow on without a gap or an overlap count as one file. Years run
+from January, or from April when only that gives two complete years. Changes
+under 10%, or of fewer than three, are not pointed out. The comparison counts
+rows; it does not compare money or say why anything changed.

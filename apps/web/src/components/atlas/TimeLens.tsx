@@ -1,25 +1,31 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { evidenceReceipt, isRecorded, recordedDate, recordedYear, type FundingFlow, type GraphDocument, type GraphNode, type Grouping } from "@mossline/graph-core";
+import { evidenceReceipt, isRecorded, ownDates, recordedDate, recordedYear, type OwnDate, type ReadDate, type FundingFlow, type GraphDocument, type GraphNode, type Grouping } from "@mossline/graph-core";
 import { PALETTES, SHAPE, formatMoney, mix, type AtlasTheme } from "./palette";
 
 export interface YearRange { from: number | null; to: number | null }
 type Row = { year: number; total: number; segments: { key: string; count: number }[] };
 
-function yearRows(graph: GraphDocument, splitByType: boolean) {
+/** What one mark stands for. A map with dated records as well as dated links says "entries". */
+const nounFor = (own: Map<string, OwnDate>) => own.size ? "entries" : "relationships";
+
+function yearRows(graph: GraphDocument, own: Map<string, OwnDate>, splitByType: boolean) {
   const byYear = new Map<number, Map<string, number>>();
   let undated = 0;
   const typeTotals = new Map<string, number>();
-  for (const e of graph.edges) {
-    if (!isRecorded(e)) continue;
-    const y = recordedYear(e);
-    if (y === null) { undated++; continue; }
-    const key = splitByType ? e.type : "all";
+  const add = (y: number, type: string) => {
+    const key = splitByType ? type : "all";
     typeTotals.set(key, (typeTotals.get(key) ?? 0) + 1);
     const m = byYear.get(y) ?? new Map<string, number>();
     m.set(key, (m.get(key) ?? 0) + 1); byYear.set(y, m);
+  };
+  for (const e of graph.edges) {
+    if (!isRecorded(e)) continue;
+    const y = recordedYear(e);
+    if (y === null) undated++; else add(y, e.type);
   }
+  for (const d of own.values()) add(d.when.year, d.column);
   const top = [...typeTotals].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k);
   const keys = splitByType && typeTotals.size > 5 ? [...top, "other"] : top;
   const years = [...byYear.keys()].sort((a, b) => a - b);
@@ -33,16 +39,15 @@ function yearRows(graph: GraphDocument, splitByType: boolean) {
   return { rows, undated, keys };
 }
 
-/** Recorded relationships per month, for maps whose dates fall within a few years. */
+/** Dated records and relationships per month, for maps whose dates fall within a few years. */
 type MonthRow = { key: string; year: number; month: number; total: number };
 const MONTHS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function monthRows(graph: GraphDocument, years: number[]): { rows: MonthRow[]; yearOnly: number } {
+function monthRows(graph: GraphDocument, own: Map<string, OwnDate>, years: number[]): { rows: MonthRow[]; yearOnly: number } {
   const counts = new Map<string, number>();
   let yearOnly = 0;
-  for (const e of graph.edges) {
-    if (!isRecorded(e)) continue;
-    const when = recordedWhen(e.properties);
+  const all = [...graph.edges.filter(isRecorded).map(e => recordedWhen(e.properties)), ...[...own.values()].map(d => whenOf(d.when))];
+  for (const when of all) {
     if (!when) continue;
     if (!when.precise) { yearOnly++; continue; }
     const y = Math.floor(when.t), m = Math.min(11, Math.floor((when.t - y) * 12 + 1e-6));
@@ -52,10 +57,10 @@ function monthRows(graph: GraphDocument, years: number[]): { rows: MonthRow[]; y
   for (const y of years) for (let m = 0; m < 12; m++) rows.push({ key: y + "-" + m, year: y, month: m, total: counts.get(y + "-" + m) ?? 0 });
   return { rows, yearOnly };
 }
-function MonthBars({ rows, height, colour }: { rows: MonthRow[]; height: number; colour: string }) {
+function MonthBars({ rows, height, colour, noun }: { rows: MonthRow[]; height: number; colour: string; noun: string }) {
   const max = Math.max(1, ...rows.map(r => r.total));
   return <div className="ml-yearbars ml-monthbars" style={{ height }} role="img"
-    aria-label={"Recorded relationships per month: " + rows.filter(r => r.total).map(r => MONTH_NAMES[r.month] + " " + r.year + " " + r.total).join(", ")}>
+    aria-label={"Recorded " + noun + " per month: " + rows.filter(r => r.total).map(r => MONTH_NAMES[r.month] + " " + r.year + " " + r.total).join(", ")}>
     {rows.map(r => <div key={r.key} className="ml-yearbar" title={MONTH_NAMES[r.month] + " " + r.year + ": " + r.total + " recorded"}>
       <div className="ml-yearbar-stack"><i style={{ height: (r.total / max * 100) + "%", background: colour }}/></div>
       <span className="ml-yearbar-tick">{r.month === 0 ? r.year : rows.length <= 24 ? MONTHS[r.month] : ""}</span>
@@ -64,9 +69,9 @@ function MonthBars({ rows, height, colour }: { rows: MonthRow[]; height: number;
 }
 
 /** Bars of recorded relationships per year, with a brush to choose a range. */
-function YearBars({ rows, colours, range, onRange, height, labelEvery }: {
+function YearBars({ rows, colours, range, onRange, height, labelEvery, noun }: {
   rows: Row[]; colours: Record<string, string>; range: YearRange;
-  onRange: (r: YearRange) => void; height: number; labelEvery: number;
+  onRange: (r: YearRange) => void; height: number; labelEvery: number; noun: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
@@ -82,7 +87,7 @@ function YearBars({ rows, colours, range, onRange, height, labelEvery }: {
   const filtered = active.from !== null || active.to !== null;
   if (!n) return null;
   return <div ref={box} className="ml-yearbars" style={{ height }} role="img"
-    aria-label="Recorded relationships per year. Drag to choose a range, or use the year selectors."
+    aria-label={"Recorded " + noun + " per year. Drag to choose a range, or use the year selectors."}
     onPointerDown={e => { const y = yearAt(e); box.current?.setPointerCapture(e.pointerId); setDrag({ a: y, b: y }); }}
     onPointerMove={e => { if (drag) setDrag({ ...drag, b: yearAt(e) }); }}
     onPointerUp={() => {
@@ -114,23 +119,25 @@ function RangeSelectors({ rows, range, onRange }: { rows: Row[]; range: YearRang
 export function TimeStrip({ graph, range, onRange, inView, theme }: {
   graph: GraphDocument; range: YearRange; onRange: (r: YearRange) => void; inView: number; theme: AtlasTheme;
 }) {
-  const { rows, undated } = useMemo(() => yearRows(graph, false), [graph]);
-  const months = useMemo(() => rows.length && rows.length <= 2 ? monthRows(graph, rows.map(r => r.year)) : null, [graph, rows]);
-  const total = graph.edges.filter(isRecorded).length;
+  const own = useMemo(() => ownDates(graph).dates, [graph]), noun = nounFor(own);
+  const { rows, undated } = useMemo(() => yearRows(graph, own, false), [graph, own]);
+  const months = useMemo(() => rows.length && rows.length <= 2 ? monthRows(graph, own, rows.map(r => r.year)) : null, [graph, own, rows]);
+  const total = graph.edges.filter(isRecorded).length + own.size;
+  const ownInView = useMemo(() => [...own.values()].filter(d => (range.from === null || d.when.year >= range.from) && (range.to === null || d.when.year <= range.to)).length, [own, range]);
   const palette = PALETTES[theme];
   const filtered = range.from !== null || range.to !== null;
   return <section className="ml-timestrip" aria-label="Time">
     <div className="ml-timestrip-head">
-      <strong>Relationships recorded per {months ? "month" : "year"}</strong>
-      <span className="ml-mono">{filtered ? `${range.from ?? "…"}–${range.to ?? "…"} · ` : ""}showing {inView.toLocaleString("en-GB")} of {total.toLocaleString("en-GB")}
+      <strong>{own.size ? "Dated entries" : "Relationships recorded"} per {months ? "month" : "year"}</strong>
+      <span className="ml-mono">{filtered ? `${range.from ?? "…"}–${range.to ?? "…"} · ` : ""}showing {(inView + ownInView).toLocaleString("en-GB")} of {total.toLocaleString("en-GB")}
         {undated ? ` · ${undated.toLocaleString("en-GB")} undated` : ""}</span>
       {filtered && <button type="button" className="ml-link-button" onClick={() => onRange({ from: null, to: null })}>Clear dates</button>}
       <RangeSelectors rows={rows} range={range} onRange={onRange}/>
     </div>
-    {months ? <MonthBars rows={months.rows} height={52} colour={palette.moss}/> :
-      rows.length ? <YearBars rows={rows} colours={{ all: palette.moss }} range={range} onRange={onRange}
+    {months ? <MonthBars rows={months.rows} height={52} colour={palette.moss} noun={noun}/> :
+      rows.length ? <YearBars rows={rows} colours={{ all: palette.moss }} range={range} onRange={onRange} noun={noun}
       height={52} labelEvery={rows.length > 16 ? 4 : rows.length > 8 ? 2 : 1}/> :
-      <p className="ml-timestrip-empty">No dates are recorded on these relationships.</p>}
+      <p className="ml-timestrip-empty">No dates are recorded on these records or relationships.</p>}
   </section>;
 }
 
@@ -143,7 +150,9 @@ type Lane = { key: string; label: string; node: GraphNode | null; events: Event[
  *  so they are spread across their year rather than drawn as a precise day. */
 function recordedWhen(props: Record<string, unknown> | undefined): { t: number; precise: boolean } | null {
   const d = recordedDate(props);
-  if (!d) return null;
+  return d && whenOf(d);
+}
+function whenOf(d: ReadDate): { t: number; precise: boolean } {
   // A month without a day sits in the middle of its month.
   return d.month ? { t: d.year + (d.month - 1) / 12 + ((d.day ?? 15) - 1) / 365, precise: true } : { t: d.year, precise: false };
 }
@@ -156,9 +165,11 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
   selectedId: string | null; onPick: (id: string | null) => void; grouping?: Grouping | null; groupLabel?: string;
 }) {
   const palette = PALETTES[theme];
-  const { rows, undated } = useMemo(() => yearRows(graph, false), [graph]);
+  const { dates: own, several } = useMemo(() => ownDates(graph), [graph]);
+  const noun = nounFor(own);
+  const { rows, undated } = useMemo(() => yearRows(graph, own, false), [graph, own]);
   // A year or two of dates reads by month; longer spans by year.
-  const months = useMemo(() => rows.length && rows.length <= 2 ? monthRows(graph, rows.map(r => r.year)) : null, [graph, rows]);
+  const months = useMemo(() => rows.length && rows.length <= 2 ? monthRows(graph, own, rows.map(r => r.year)) : null, [graph, own, rows]);
   const [mode, setMode] = useState<LaneMode>(flows.length ? "funder" : "relationship");
   const [showAll, setShowAll] = useState(false);
   const [presentation,setPresentation]=useState<"overview"|"detail">(flows.length ? "detail" : "overview");
@@ -189,8 +200,14 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
       list.push({ id: e.id, t: when.t, precise: when.precise, year: Math.floor(when.t), subject, other, type: e.type,
         amount, currency, ends: [e.source, e.target], receipt: evidenceReceipt(e) });
     }
+    // Records with a date of their own, such as the rows of a plain list of events.
+    for (const [id, d] of own) {
+      const node = byId.get(id), o = node?.origin;
+      if (node) list.push({ id: "own:" + id, ...whenOf(d.when), year: d.when.year, subject: node, other: null, type: "Records by “" + d.column + "”",
+        amount: null, currency: null, ends: [id, id], receipt: o ? (o.fileName ?? o.system) + (o.recordNumber ? " · #" + o.recordNumber : "") : "" });
+    }
     return list;
-  }, [graph, byId]);
+  }, [graph, byId, own]);
 
   const tagCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -308,7 +325,7 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
     <div className="ml-chart-head">
       <div>
         <h2 className="ml-chart-title">When things happened</h2>
-        <p className="ml-chart-sub">Each row is a {mode === "funder" ? "funder, with its grants" : mode === "theme" ? (grouping?.suggested ? "suggested topic (not in your source)" : groupLabel.toLowerCase()) : "kind of relationship"}.
+        <p className="ml-chart-sub">Each row is a {mode === "funder" ? "funder, with its grants" : mode === "theme" ? (grouping?.suggested ? "suggested topic (not in your source)" : groupLabel.toLowerCase()) : own.size ? "kind of relationship, or a date column in your file" : "kind of relationship"}.
           {overview ? <> Circles show how many dated records fall in each {months ? "month" : "year"}; their sizes share one scale across rows.</> : <> Busy rows show {months ? "each month" : "each year"} as a bar{flows.length ? ", sized by money where amounts are recorded" : ""}; quieter rows show each dated record.</>}
           {months ? " Use the year selectors to filter every lens." : " Drag across the bars to filter every lens to a range."}</p>
       </div>
@@ -316,7 +333,7 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
         <div className="ml-segmented" role="group" aria-label="Rows by">
           {flows.length > 0 && <button type="button" aria-pressed={mode === "funder"} onClick={() => setMode("funder")}>Funders</button>}
           <button type="button" aria-pressed={mode === "theme"} onClick={() => setMode("theme")}>{grouping && grouping.kind !== "tags" ? groupLabel : "Themes"}</button>
-          <button type="button" aria-pressed={mode === "relationship"} onClick={() => setMode("relationship")}>Relationships</button>
+          <button type="button" aria-pressed={mode === "relationship"} onClick={() => setMode("relationship")}>{own.size ? "Kinds" : "Relationships"}</button>
         </div>
         <RangeSelectors rows={rows} range={range} onRange={onRange}/>
         <div className="ml-segmented" role="group" aria-label="Timeline view">
@@ -330,8 +347,8 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
       <div className="ml-lane ml-lane--brush">
         <div className="ml-lane-label"><span className="ml-mono">Recorded per {months ? "month" : "year"}</span></div>
         <div ref={plot} className="ml-lane-plot">
-          {months ? <MonthBars rows={months.rows} height={64} colour={palette.moss}/>
-            : <YearBars rows={rows} colours={{ all: palette.moss }} range={range} onRange={onRange} height={64}
+          {months ? <MonthBars rows={months.rows} height={64} colour={palette.moss} noun={noun}/>
+            : <YearBars rows={rows} colours={{ all: palette.moss }} range={range} onRange={onRange} noun={noun} height={64}
             labelEvery={rows.length > 24 ? 4 : rows.length > 12 ? 2 : 1}/>}
         </div>
       </div>
@@ -351,7 +368,7 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
               {l.total !== null && l.currency ? " · " + formatMoney(l.total, l.currency) : ""}</small>
           </div>
           <svg className="ml-lane-plot" width={width} height={46} role="img"
-            aria-label={`${l.label}: ${l.events.length} dated ${mode === "funder" ? "grants" : "relationships"}`}>
+            aria-label={`${l.label}: ${l.events.length} dated ${mode === "funder" ? "grants" : noun}`}>
             {rows.map((r, i) => <rect key={r.year} x={i * band} y={0} width={band} height={46}
               className={"ml-lane-band" + (i % 2 ? " is-odd" : "") + (filtered && !inRange(r.year) ? " is-out" : "")}/>)}
             {months && rows.map((_, yi) => Array.from({ length: 11 }, (__, m) =>
@@ -366,7 +383,7 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
               return <g key={b.i} className="ml-lane-count" opacity={filtered&&!inRange(year)?0.25:1}>
                 <circle cx={x} cy={23} r={Math.max(1,r)} fill={bubbleInk}/>
                 {r>=label.length*3.6+2&&<text x={x} y={23} dy=".35em" textAnchor="middle" fill={palette.raised} fontSize={Math.min(12,r)} fontWeight="600">{label}</text>}
-                <title>{l.label+" · "+b.when+": "+b.n+" dated "+(mode==="funder"?"grants":"relationships")}</title>
+                <title>{l.label+" · "+b.when+": "+b.n+" dated "+(mode==="funder"?"grants":noun)}</title>
               </g>;
             })}
             {bars.map(b => b.h > 0 && <rect key={b.i} x={b.x} y={42 - b.h} width={b.w} height={b.h} rx={1.5}
@@ -386,11 +403,13 @@ export function TimelineLens({ graph, flows, range, onRange, theme, selectedId, 
       {lanes.length > 12 && <button type="button" className="ml-link-button ml-lanes-more" onClick={() => setShowAll(v => !v)}>
         {showAll ? "Show fewer rows" : `Show all ${lanes.length} rows`}</button>}
       <p className="ml-lanes-note">
-        {inLanes.toLocaleString("en-GB")} dated {mode === "funder" ? "grants" : "relationships"} drawn.
+        {inLanes.toLocaleString("en-GB")} dated {mode === "funder" ? "grants" : noun} drawn.
         {" "}{overview?"Counts use recorded dates; records with only a year are not given an invented day.":"Marks with only a year are spread across that year, not given an invented day."}
         {undated > 0 && <> {undated.toLocaleString("en-GB")} recorded relationships have no date and are not drawn.</>}
+        {several.length > 0 && <> {several.length.toLocaleString("en-GB")} {several.length === 1 ? "record gives more than one date and is" : "records give more than one date and are"} not drawn.</>}
+        {mode === "funder" && own.size > 0 && <> {own.size.toLocaleString("en-GB")} other dated {own.size === 1 ? "record is" : "records are"} under Kinds.</>}
         {mode === "funder" && !overview && <> Mark size follows the recorded amount.</>}
       </p>
-    </div></div> : <p className="ml-chart-sub">No dates are recorded on these relationships.</p>}
+    </div></div> : <p className="ml-chart-sub">No dates are recorded on these records or relationships.</p>}
   </section>;
 }

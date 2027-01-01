@@ -338,3 +338,31 @@ test("the rows behind a finding open, add up, and lead back",async({page},info)=
   await panel.getByRole("button",{name:/What Mossy found/}).click();
   await expect(open).toBeFocused();
 });
+
+test("a plain list of dated events fills the timeline and compares whole years",async({page},info)=>{
+  const rows=["Opening night,10/12/2022",...Array.from({length:4},(_,i)=>`Workshop ${i+1},1${i}/0${i+2}/2023`),...Array.from({length:9},(_,i)=>`Repair day ${i+1},1${i}/0${i+1}/2024`),"New year walk,13/01/2025"];
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"events.csv",mimeType:"text/csv",
+    buffer:Buffer.from("Event,Event date\n"+rows.join("\n")+"\n")});
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  const timeline=page.getByRole("region",{name:"Timeline",exact:true});
+  await expect(timeline).toBeVisible();
+  await expect(timeline.locator(".ml-lane-label").filter({hasText:"Records by “Event date”"})).toContainText("15");
+  await expect(timeline.locator(".ml-lanes-note")).toContainText("15 dated entries drawn.");
+  const issues=await new AxeBuilder({page}).include(".ml-timeline").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations).toEqual([]);
+  if(!info.project.name.includes("mobile")){
+    await timeline.getByRole("button",{name:"Detail",exact:true}).click();
+    await expect(timeline.locator(".ml-lane-mark")).toHaveCount(15);
+    await page.getByRole("button",{name:/^See the 13 entries: More dated entries in 2024 than in 2023/}).click();
+    const panel=page.locator(".ml-rows");
+    await expect(panel).toContainText("9, up from 4.");
+    await expect(panel).toContainText("Not counted: dated outside these two years · 2");
+    await panel.getByRole("button",{name:/What Mossy found/}).click();
+  }
+  await timeline.getByRole("combobox",{name:"From year"}).selectOption("2024");
+  await page.getByRole("navigation").getByRole("button",{name:"Network"}).or(page.getByRole("button",{name:"Network",exact:true})).first().click();
+  await expect(page.locator(".ml-timestrip-head")).toContainText("showing 10 of 15");
+});
