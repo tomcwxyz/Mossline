@@ -303,3 +303,38 @@ test("a new map names what stands out in it",async({page})=>{
   await panel.getByRole("button",{name:/Explore Acorn Print/}).click();
   await expect(page.locator(".ml-inspector h2")).toHaveText("Acorn Print");
 });
+
+test("the rows behind a finding open, add up, and lead back",async({page},info)=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:/Add your data/}).click();
+  await page.locator(".ml-add-drop input[type=file]").setInputFiles({name:"spend.csv",mimeType:"text/csv",
+    buffer:Buffer.from("Date,Supplier,Amount\n13/04/2024,Acorn Print,£120\n14/04/2024,Fern Foods,£340\n15/04/2024,Acorn Print,£300\n02/05/2024,Tide House,tbc\n03/05/2024,Acorn Print Ltd,£5\n")});
+  await page.getByRole("button",{name:"Preview my map"}).click();
+  await page.getByRole("button",{name:"Keep this map"}).click();
+  const open=page.getByRole("button",{name:/^See the 2 payments: Acorn Print/});
+  await open.click();
+  const panel=page.locator(".ml-rows");
+  await expect(panel.getByRole("heading",{name:"Acorn Print has the biggest total of any supplier"})).toBeFocused();
+  const rows=panel.getByRole("list",{name:"payments counted"}).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("£300");
+  await expect(panel.locator(".ml-rows-total")).toHaveText("Total£420");
+  await rows.first().locator("summary").click();
+  await expect(rows.first()).toContainText("spend.csv, row 4");
+  await expect(rows.first().locator("dl")).toContainText("15/04/2024");
+  await panel.getByText("Not counted: no amount Mossy could read · 1").click();
+  await expect(panel).toContainText("tbc");
+  await expect(panel.locator(".ml-rows-note")).toContainText("“Acorn Print Ltd” may be the same as “Acorn Print”");
+  await expect(panel).toContainText("Picked out in the network.");
+  const issues=await new AxeBuilder({page}).include(".ml-rows").withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();
+  expect(issues.violations).toEqual([]);
+  if(!info.project.name.includes("mobile")){
+    // Opening a record from the list comes back to the list.
+    await rows.first().getByRole("button").first().click();
+    await expect(page.locator(".ml-inspector h2")).toHaveText("Acorn Print · 15/04/2024");
+    await page.getByRole("button",{name:"Back to findings"}).click();
+    await expect(panel).toBeVisible();
+  }
+  await panel.getByRole("button",{name:/What Mossy found/}).click();
+  await expect(open).toBeFocused();
+});

@@ -10,7 +10,7 @@ import { LINK_INKS, PALETTES, SHAPE, markSize, mix, type AtlasTheme } from "./pa
 import { areasFromCommunities, placeUnlinked, terrain, themeLayout, type AtlasArea, type Positions } from "./layout";
 import {movedToConnect,dragConnection} from "../../lib/connection-gesture";
 
-export interface AtlasRoute { nodeIds: string[]; edgeIds: string[] }
+export interface AtlasRoute { nodeIds: string[]; edgeIds: string[]; /** A set of records rather than a path: no panel sits over the map, and labels give way to each other. */ loose?: boolean }
 type Props = {
   graph: GraphDocument;
   mode: "network" | "themes";
@@ -434,7 +434,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
   function planLabels() {
     const renderer = sigmaRef.current, f = focus.current;
     if (!renderer) return;
-    const candidates = f.route ? [...f.routeNodes]
+    const candidates = f.route ? (f.route.loose ? [...f.routeNodes].sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0)) : [...f.routeNodes])
       : f.selected ? [f.selected, ...[...f.neighbours].sort((a, b) => (degree.get(b) ?? 0) - (degree.get(a) ?? 0))] : [];
     const kept: [number, number, number, number][] = [];
     const labelled = new Set<string>();
@@ -444,7 +444,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
       const p = renderer.framedGraphToViewport(d);
       const label = String(renderer.getGraph().getNodeAttribute(id, "label") ?? "");
       const box: [number, number, number, number] = [p.x - 6, p.y - 10, p.x + 14 + label.length * 6.6, p.y + 10];
-      if (id !== f.selected && !f.route && kept.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue;
+      if (id !== f.selected && (!f.route || f.route.loose) && kept.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue;
       kept.push(box);
       labelled.add(id);
       if (labelled.size >= 32) break;
@@ -477,7 +477,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     const selected = selectedId && data?.hasNode(selectedId) ? selectedId : null;
     const active = route && route.nodeIds.length ? route : null;
     // Nothing in focus before or after: the drawing is already right, so skip a full refresh.
-    const key = (selected ?? "") + "|" + (active?.edgeIds.join(",") ?? "");
+    const key = (selected ?? "") + "|" + (active ? active.edgeIds.join(",") || active.nodeIds.join(",") : "");
     if (key === "|" && lastFocus.current === "|") return;
     lastFocus.current = key;
     focus.current = {
@@ -524,7 +524,7 @@ export function NetworkLens({ graph, mode, theme, selectedId: chosenId, route, o
     if (!rect) return;
     // Free area: clear of the chips, key and caption, and of the route panel
     // on wide screens, where it sits over the left of the canvas.
-    const dock = route?.nodeIds.length && rect.width > 860 ? 480 : 0;
+    const dock = route?.nodeIds.length && !route.loose && rect.width > 860 ? 480 : 0;
     const free = { left: dock + 40, right: rect.width - 70, top: 70, bottom: rect.height - (rect.width > 860 ? 100 : 40) };
     // A story card over the map: beside it on wide screens, above it on narrow ones.
     const card = container.current?.closest(".ml-canvas")?.querySelector(".ml-story-card")?.getBoundingClientRect();

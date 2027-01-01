@@ -5,7 +5,7 @@ import {
   collaborationGraph, confirmInferredRelationship, defaultGrouping, emptyAnnotationLayer, fundingFlows, grantsAsLinks, graphFingerprint,
   groupRecords, groupingOptions, type GroupingKind, connectionTypes, edgePolarity, feedbackLoops, loopLabels,
   applyEdits, findMatches, type MatchReport, toKumuWorkbook,
-  graphWithAnnotations, isRecorded, parseAnnotationLayer, placedCoordinates, projectAtlas,
+  graphWithAnnotations, isRecorded, standsOut, parseAnnotationLayer, placedCoordinates, projectAtlas,
   type AtlasAnnotationLayer, type AtlasFilters, type AtlasLens, type ConnectionTrail,
   type GraphDocument, type GraphEdge, type EditLayer, type NodeType, followMerged, markStyleOf, stepRecords, type Story, type StoryMark, type StoryView
 } from "@mossline/graph-core";
@@ -27,6 +27,7 @@ import { ThemeOverlap } from "./atlas/ThemeOverlap";
 import { TimeStrip, TimelineLens, type YearRange } from "./atlas/TimeLens";
 import { RecordPanel, TypeMark } from "./atlas/RecordPanel";
 import { MossyFindings } from "./MossyFindings";
+import { EvidenceRows } from "./atlas/EvidenceRows";
 import { TidyUp } from "./atlas/TidyUp";
 import { PublishCard } from "./atlas/PublishCard";
 import { ShareMapCard } from "./atlas/ShareMapCard";
@@ -465,6 +466,23 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
     if (ids.size < 2) return null;
     return { nodeIds: [...ids], edgeIds: drawn.edges.filter(e => isRecorded(e) && ids.has(e.source) && ids.has(e.target)).map(e => e.id) };
   }, [step, reading, drawn, alias]);
+  // ---- The rows behind something Mossy found, worked out from the map as it is now ---
+  const [rowsFor, setRowsFor] = useState<string | null>(null);
+  const point = useMemo(() => rowsFor && !readOnly && !storyMode ? standsOut(graph).find(p => p.id === rowsFor) ?? null : null, [rowsFor, graph, readOnly, storyMode]);
+  const pointSpot: AtlasRoute | null = useMemo(() => {
+    if (!point || selectedId) return null;
+    const links = new Set(point.rows.flatMap(r => r.edgeIds)), present = new Set(drawn.nodes.map(n => n.id)), ids = new Set<string>();
+    const add = (id: string) => { const at = alias?.get(id) ?? id; if (present.has(at)) ids.add(at); };
+    for (const r of point.rows) if (r.nodeId) add(r.nodeId);
+    for (const e of graph.edges) if (links.has(e.id)) { add(e.source); add(e.target); }
+    return { loose: true, nodeIds: [...ids], edgeIds: drawn.edges.filter(e => links.has(e.id) || (alias && isRecorded(e) && ids.has(e.source) && ids.has(e.target))).map(e => e.id) };
+  }, [point, selectedId, graph, drawn, alias]);
+  const closeRows = () => {
+    const from = rowsFor;
+    setRowsFor(null);
+    // Back to the button that opened them.
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-rows='" + from + "']")?.focus());
+  };
   const exitStory = () => { if (storyMode === "present") setStoryMode(presentFrom.current); else setStoryMode(readOnly ? null : "edit"); };
   const exitLabel = storyMode === "present" ? "Stop presenting" : readOnly ? "Explore the map" : "Back to writing";
   useEffect(() => {
@@ -801,7 +819,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
             {(lens === "network" || (lens === "themes"&&!overlapView)) && <NetworkLens graph={drawn} mode={lens} theme={activeTheme}
               groupOf={grouping?.of} groupKey={groupKind} groupName={groupOption?.label} suggested={grouping?.suggested} alias={alias}
               linkColour={linkMode === "plain" ? undefined : linkColour} linkKey={linkMode + ":" + activeTheme}
-              selectedId={selectedId} route={spotlight ?? (lens === "network" ? route : null)} onPick={pickRecord}
+              selectedId={selectedId} route={spotlight ?? (lens === "network" ? route : null) ?? pointSpot} onPick={pickRecord}
               onEditNode={!viewOnly&&!storyMode&&!connectPicking?editDrawnRecord:undefined}
               connectMode={connectPicking&&!viewOnly&&!storyMode}
               onDragConnect={finishDrawnConnection} onUnavailable={onUnavailable}
@@ -810,7 +828,7 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
             {lens === "map" && <MapLens graph={result.graph} flows={flowsView} theme={activeTheme} selectedId={selectedId} onPick={pickRecord}
               onEditNode={!viewOnly&&!storyMode&&!connectPicking?editDrawnRecord:undefined}
               unplaced={unplaced} onBrowse={() => {setDataTab("records");setDataOpen(true);}}
-              marks={storyMarks} pins={storyPins} markStyle={story ? markStyleOf(story) : undefined} frame={storyFrame} frameKey={storyMode ?? ""} spotlight={spotlight?.nodeIds}/>}
+              marks={storyMarks} pins={storyPins} markStyle={story ? markStyleOf(story) : undefined} frame={storyFrame} frameKey={storyMode ?? ""} spotlight={spotlight?.nodeIds ?? pointSpot?.nodeIds}/>}
             {lens === "funding" && <FundingLens graph={result.graph} flows={flowsView} theme={activeTheme} selectedId={selectedId} onPick={pickRecord}
               grouping={grouping} groupLabel={groupOption?.label ?? "Theme"}/>}
             {lens === "timeline" && <TimelineLens graph={undated.graph} flows={flowsUndated} range={range} onRange={setRange} theme={activeTheme}
@@ -982,8 +1000,13 @@ export function FieldAtlasWorkspace({ graph: imported, datasetId, mapId, onBack,
           aria-label="Clear selection">×</button>}
         {!selected && editing && !reading && tidyOpen ? <TidyUp graph={workingGraph} report={matches?.report ?? null} editor={editing.editor}
           onAdd={editing.add} onUndo={ids => edits.undo(ids, true)} onClose={() => setTidyOpen(false)}/> :
+        !selected && !reading && point ? <EvidenceRows graph={graph} shown={result.graph} point={point} onPick={setSelectedId} onClose={closeRows}
+          onNetwork={lens === "network" ? undefined : () => setLens("network")}
+          alike={editing && (point.id === "spending" || point.id === "funding")
+            ? matches?.report.groups.find(g => g.members.some(m => m.id === point.recordId))?.members.filter(m => m.id !== point.recordId).map(m => m.id) : undefined}
+          onTidy={() => { setRowsFor(null); setTidyOpen(true); }}/> :
         !selected && !readOnly && !reading ? <MossyFindings graph={graph} onPick={setSelectedId}
-          toCheck={!editing ? undefined : lookForMatches ? matches?.report.groups.length ?? 0 : null} onTidy={() => setTidyOpen(true)}
+          toCheck={!editing ? undefined : lookForMatches ? matches?.report.groups.length ?? 0 : null} onTidy={() => setTidyOpen(true)} onRows={setRowsFor}
           onLens={setLens} onBrowse={()=>{setDataTab("records");setDataOpen(true);}}/> :
         <RecordPanel source={graph} view={result.graph} node={selected} flows={flowsAll} leads={leads} editing={editing}
           totalRecords={graph.nodes.length} totalRecorded={recordedTotal}

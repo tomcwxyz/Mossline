@@ -4,11 +4,13 @@ import {isRecorded,placedCoordinates,type AtlasLens,type GraphDocument} from "@m
 import {useMemo} from "react";
 import {mossyOverview} from "../lib/mossy-findings";
 
-export function MossyFindings({graph,onPick,onLens,onBrowse,toCheck,onTidy}:{
+export function MossyFindings({graph,onPick,onLens,onBrowse,onRows,toCheck,onTidy}:{
   graph:GraphDocument;
   onPick:(id:string)=>void;
   onLens:(lens:AtlasLens)=>void;
   onBrowse:()=>void;
+  /** Open the rows behind one of these points. */
+  onRows:(id:string)=>void;
   /** Questions about look-alike names. Null: not looked for yet. Undefined: this person can't edit. */
   toCheck?:number|null;
   onTidy?:()=>void;
@@ -34,6 +36,8 @@ export function MossyFindings({graph,onPick,onLens,onBrowse,toCheck,onTidy}:{
     if(item.recordId)onPick(item.recordId);
     else if(item.id==="records")onBrowse();
   };
+  const rows=(item:typeof lead)=>item.rows&&<button type="button" data-rows={item.id} aria-label={"See "+item.rows+": "+item.heading}
+    onClick={()=>onRows(item.id)}>See {item.rows} →</button>;
   return <div className="ml-empty-panel ml-findings" aria-label="What Mossy found">
     <p className="ml-eyebrow">Your data, explored</p>
     <h2>What Mossy found</h2>
@@ -61,7 +65,7 @@ export function MossyFindings({graph,onPick,onLens,onBrowse,toCheck,onTidy}:{
       <span className="ml-eyebrow">Start here</span>
       <h3>{lead.heading}</h3>
       <p>{lead.detail}</p>
-      <button type="button" onClick={()=>explore(lead)}>{lead.label} →</button>
+      {rows(lead)}<button type="button" onClick={()=>explore(lead)}>{lead.label} →</button>
     </div>
     {onTidy&&(toCheck===null||!!toCheck)&&<div className="ml-findings-tidy">
       <h3>{toCheck===null?"Look for the same thing recorded twice":
@@ -73,7 +77,7 @@ export function MossyFindings({graph,onPick,onLens,onBrowse,toCheck,onTidy}:{
       <h3 className="ml-section-title">Other things to explore</h3>
       <ul className="ml-findings-list">{remaining.map(item=><li key={item.id}>
         <strong>{item.heading}</strong><p>{item.detail}</p>
-        <button type="button" onClick={()=>explore(item)}>{item.label} →</button>
+        {rows(item)}<button type="button" onClick={()=>explore(item)}>{item.label} →</button>
       </li>)}</ul>
     </>}
     {(report.missingPlaces>0||report.noConnections>0)&&<div className="ml-findings-gaps">

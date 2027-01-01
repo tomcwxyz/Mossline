@@ -1,5 +1,5 @@
 import { junctionGroups } from "./analysis";
-import { recordedDate } from "./dates";
+import { recordedDate, writtenDate } from "./dates";
 import { fundingFlows, type FundingFlow } from "./field-atlas";
 import type { GraphDocument, GraphEdge, GraphNode } from "./schema";
 
@@ -9,7 +9,19 @@ import type { GraphDocument, GraphEdge, GraphNode } from "./schema";
  * is left out when the data is too thin or nothing is clearly ahead. They say
  * what the files hold, never why, and never that a record is important.
  */
-export interface StandOut { id: "spending" | "funding" | "bridge" | "time" | "connections" | "themes"; heading: string; detail: string; recordId?: string; name?: string }
+export interface StandOut {
+  id: "spending" | "funding" | "bridge" | "time" | "connections" | "themes"; heading: string; detail: string; recordId?: string; name?: string;
+  /** Exactly what was counted or added up, so anyone can check it. */
+  rows: EvidenceRow[];
+  /** What one of those is called, and several. */
+  rowsAre: [string, string];
+  /** What the rows' values add up to, for a money total. */
+  total?: string;
+  /** What was not counted, and why. */
+  left: { why: string; rows: EvidenceRow[] }[];
+}
+/** One source row: the record it made if it has one of its own, the links it made, and the value that counted. */
+export interface EvidenceRow { nodeId?: string; edgeIds: string[]; value?: string }
 
 const count = (n: number, one: string, many = one + "s") => n.toLocaleString("en-GB") + " " + (n === 1 ? one : many);
 const SPENDING = "Spending", TOGETHER = "listed together in source";
@@ -89,7 +101,7 @@ function spendingStandOut(byId: Map<string, GraphNode>, paid: GraphEdge[]): Stan
   const read = rows.map(e => {
     const p = byId.get(e.source)!.properties ?? {}, raw = p[column];
     const said = Object.entries(p).find(([k]) => /^currency( ?code)?$/i.test(k.trim()))?.[1];
-    return { who: e.target, amount: moneyIn(raw), currency: currencyIn(String(raw ?? "")) || (typeof said === "string" ? said.trim().toUpperCase() : "") };
+    return { edge: e, raw: String(raw ?? "").trim(), who: e.target, amount: moneyIn(raw), currency: currencyIn(String(raw ?? "")) || (typeof said === "string" ? said.trim().toUpperCase() : "") };
   });
   const inHeading = currencyIn(column), known = new Map<string, number>();
   for (const r of read) if (r.amount !== null && (r.currency ||= inHeading)) known.set(r.currency, (known.get(r.currency) ?? 0) + 1);
@@ -99,9 +111,17 @@ function spendingStandOut(byId: Map<string, GraphNode>, paid: GraphEdge[]): Stan
   if (counted.length < 3) return null;
   const top = largest(counted, id => NOT_ONE.test(byId.get(id)!.label));
   if (!top) return null;
-  const name = byId.get(top.id)!.label, unread = read.filter(r => r.amount === null).length;
-  const other = read.length - unread - counted.length, elsewhere = paid.length - rows.length;
-  return { id: "spending", recordId: top.id, name, heading: name + " has the biggest total of any supplier",
+  const row = (e: GraphEdge, value?: string): EvidenceRow => ({ nodeId: e.source, edgeIds: [e.id], ...(value ? { value } : {}) });
+  const name = byId.get(top.id)!.label, unreadRows = read.filter(r => r.amount === null), unread = unreadRows.length;
+  const used = new Set(counted.map(r => r.edge)), here = new Set(rows);
+  const otherRows = read.filter(r => r.amount !== null && !used.has(r.edge)), other = otherRows.length;
+  const elsewhereRows = paid.filter(e => !here.has(e)), elsewhere = elsewhereRows.length;
+  return { id: "spending", recordId: top.id, name, rowsAre: ["payment", "payments"], total: money(top.total, currency),
+    rows: counted.filter(r => r.who === top.id).sort((a, b) => b.amount - a.amount).map(r => row(r.edge, money(r.amount, currency))),
+    left: [{ why: "No amount Mossy could read", rows: unreadRows.map(r => row(r.edge, r.raw || "blank")) },
+      { why: "A different or unclear currency", rows: otherRows.map(r => row(r.edge, r.raw)) },
+      { why: "From files without a “" + column + "” column", rows: elsewhereRows.map(e => row(e)) }].filter(l => l.rows.length),
+    heading: name + " has the biggest total of any supplier",
     detail: partOf(top, currency) + " across " + count(top.rows, "payment") + ", added up from “" + column + "”." +
       (top.minus ? " " + count(top.minus, "refund or other minus figure", "refunds or other minus figures") + " in this data " + (top.minus === 1 ? "is" : "are") + " taken off." : "") +
       (top.larger.length ? " “" + byId.get(top.larger[0])!.label + "” has more, but isn't one named supplier." : "") +
@@ -119,15 +139,22 @@ function fundingStandOut(byId: Map<string, GraphNode>, flows: FundingFlow[]): St
   const top = given ?? largest(valued.map(f => ({ who: f.recipientId, amount: f.amount })), skip);
   const name = top && byId.get(top.id)?.label;
   if (!top || !name) return null;
-  const unread = flows.length - valued.length;
-  return { id: "funding", recordId: top.id, name, heading: name + (given ? " gave the most" : " received the most"),
+  const row = (f: FundingFlow, value?: string): EvidenceRow => ({ ...(f.grantId ? { nodeId: f.grantId } : {}), edgeIds: f.edgeIds, ...(value ? { value } : {}) });
+  const unreadRows = flows.filter(f => f.amount === null), unread = unreadRows.length;
+  return { id: "funding", recordId: top.id, name, rowsAre: ["funding record", "funding records"], total: money(top.total, currency),
+    rows: valued.filter(f => (given ? f.funderId : f.recipientId) === top.id).sort((a, b) => b.amount - a.amount).map(f => row(f, money(f.amount, currency))),
+    left: unread ? [{ why: "No amount", rows: unreadRows.map(f => row(f)) }] : [],
+    heading: name + (given ? " gave the most" : " received the most"),
     detail: partOf(top, currency) + " across " + count(top.rows, "funding record") + "." +
       (top.larger.length ? " “" + byId.get(top.larger[0])!.label + "” has more, but isn't one named organisation." : "") +
       (unread ? " " + count(unread, "funding record has", "funding records have") + " no amount." : "") };
 }
 
+const linksOf = (id: string, recorded: GraphEdge[]): Pick<StandOut, "rows" | "rowsAre" | "left"> => ({ rowsAre: ["link", "links"], left: [],
+  rows: recorded.filter(e => e.source !== e.target && (e.source === id || e.target === id)).map(e => ({ edgeIds: [e.id] })) });
+
 /** A record that alone joins two sizeable groups. Rows, places and topics join things by their nature. */
-function bridgeStandOut(graph: GraphDocument, byId: Map<string, GraphNode>, isRow: (n: GraphNode) => boolean): StandOut | null {
+function bridgeStandOut(graph: GraphDocument, byId: Map<string, GraphNode>, recorded: GraphEdge[], isRow: (n: GraphNode) => boolean): StandOut | null {
   const enough = Math.max(4, Math.ceil(graph.nodes.length * 0.05));
   let best: { node: GraphNode; sizes: number[] } | null = null;
   for (const j of junctionGroups(graph)) {
@@ -137,29 +164,33 @@ function bridgeStandOut(graph: GraphDocument, byId: Map<string, GraphNode>, isRo
   }
   if (!best) return null;
   const groups = best.sizes.filter(n => n >= enough), name = best.node.label;
-  return { id: "bridge", recordId: best.node.id, name, heading: name + " is the only link between " + (groups.length === 2 ? "two" : groups.length) + " groups",
+  return { id: "bridge", recordId: best.node.id, name, ...linksOf(best.node.id, recorded), heading: name + " is the only link between " + (groups.length === 2 ? "two" : groups.length) + " groups",
     detail: "Without it, " + (groups.length === 2 ? "a group of " + groups[0].toLocaleString("en-GB") + " records and one of " + groups[1].toLocaleString("en-GB") : "groups of " + groups.slice(0, 3).map(n => n.toLocaleString("en-GB")).join(", ") + (groups.length > 3 ? " and more" : "") + " records") +
       " would have no recorded connection. There may be others your files don't mention." };
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-function timeStandOut(recorded: GraphEdge[], payments: Set<string>, what: string): StandOut | null {
+function timeStandOut(byId: Map<string, GraphNode>, recorded: GraphEdge[], payments: Set<string>, isRow: (n: GraphNode) => boolean, what: string): StandOut | null {
   // One row can make several links; it happened once.
-  const seen = new Set<string>(), years = new Map<string, number>(), months = new Map<string, number>();
-  let dated = 0, withMonth = 0;
+  const seen = new Map<string, EvidenceRow>(), years = new Map<string, EvidenceRow[]>(), months = new Map<string, EvidenceRow[]>(), yearOnly: EvidenceRow[] = [];
+  const put = (m: Map<string, EvidenceRow[]>, k: string, r: EvidenceRow) => { const list = m.get(k); if (list) list.push(r); else m.set(k, [r]); };
   for (const e of recorded) {
     const d = recordedDate(e.properties);
     if (!d) continue;
     const row = payments.has(e.source) ? e.source : e.origin?.recordNumber ? (e.origin.fileName ?? "") + "\u0000" + e.origin.recordNumber : e.id;
-    if (seen.has(row)) continue;
-    seen.add(row); dated++;
-    years.set(String(d.year), (years.get(String(d.year)) ?? 0) + 1);
-    if (d.month) { withMonth++; const m = MONTHS[d.month - 1] + " " + d.year; months.set(m, (months.get(m) ?? 0) + 1); }
+    const before = seen.get(row);
+    if (before) { before.edgeIds.push(e.id); continue; }
+    const own = [e.source, e.target].find(id => isRow(byId.get(id)!)), written = writtenDate(e.properties ?? {});
+    const r: EvidenceRow = { ...(own ? { nodeId: own } : {}), edgeIds: [e.id], ...(written ? { value: written } : {}) };
+    seen.set(row, r); put(years, String(d.year), r);
+    if (d.month) put(months, MONTHS[d.month - 1] + " " + d.year, r); else yearOnly.push(r);
   }
+  const dated = seen.size, withMonth = dated - yearOnly.length;
   const byMonth = years.size <= 3 && withMonth * 5 >= dated * 4, of = byMonth ? withMonth : dated;
-  const order = [...(byMonth ? months : years)].sort((a, b) => b[1] - a[1]);
+  const kept = byMonth ? months : years, order = [...kept].map(([k, r]) => [k, r.length] as const).sort((a, b) => b[1] - a[1]);
   if (order.length < 2 || order[0][1] < 3 || order[0][1] === order[1][1] || order[0][1] < 1.5 * of / order.length) return null;
-  return { id: "time", heading: order[0][0] + " was the busiest " + (byMonth ? "month" : "year"),
+  return { id: "time", rows: kept.get(order[0][0])!, rowsAre: what === "entry" ? ["entry", "entries"] : [what, what + "s"],
+    left: byMonth && yearOnly.length ? [{ why: "Only a year, so no month to count under", rows: yearOnly }] : [], heading: order[0][0] + " was the busiest " + (byMonth ? "month" : "year"),
     detail: order[0][1].toLocaleString("en-GB") + " of " + count(of, "dated " + what, "dated " + (what === "entry" ? "entries" : what + "s")) + ". Next " + (order[2]?.[1] === order[1][1] ? "were several " + (byMonth ? "months" : "years") : "was " + order[1][0]) + ", with " + order[1][1].toLocaleString("en-GB") + (order[2]?.[1] === order[1][1] ? " each" : "") + "." +
       (byMonth && dated > withMonth ? " " + count(dated - withMonth, "more has", "more have") + " only a year." : "") };
 }
@@ -174,7 +205,7 @@ function connectionsStandOut(byId: Map<string, GraphNode>, recorded: GraphEdge[]
   if (!top || top.n < 3) return null;
   const level = order.filter(x => x.n === top.n).length, name = top.node.label;
   if (level > 3 || level * 2 > order.length) return null;
-  return { id: "connections", recordId: top.node.id, name, heading: name + (level > 1 ? " is one of the most connected" : " has the most connections"),
+  return { id: "connections", recordId: top.node.id, name, ...linksOf(top.node.id, recorded), heading: name + (level > 1 ? " is one of the most connected" : " has the most connections"),
     detail: "It is linked to " + count(top.n, "other record") + (level > 1 ? ", the same as " + count(level - 1, "other", "others") : next ? ". Next is " + next.node.label + ", with " + next.n.toLocaleString("en-GB") : "") + "." };
 }
 
@@ -184,7 +215,7 @@ function themesStandOut(graph: GraphDocument): StandOut | null {
   for (const n of graph.nodes) { const own = new Set(n.tags.filter(t => t.trim())); if (own.size) tagged++; for (const t of own) tags.set(t, (tags.get(t) ?? 0) + 1); }
   const [top, next] = [...tags].sort((a, b) => b[1] - a[1]);
   if (!top || !next || top[1] < 3 || top[1] < next[1] * 1.2) return null;
-  return { id: "themes", heading: "“" + top[0] + "” is the most common tag",
+  return { id: "themes", rowsAre: ["record", "records"], left: [], rows: graph.nodes.filter(n => n.tags.includes(top[0])).map(n => ({ nodeId: n.id, edgeIds: [] })), heading: "“" + top[0] + "” is the most common tag",
     detail: "It is on " + top[1].toLocaleString("en-GB") + " of " + count(tagged, "tagged record") + ". Next is “" + next[0] + "”, on " + next[1].toLocaleString("en-GB") + "." };
 }
 
@@ -196,8 +227,8 @@ export function standsOut(graph: GraphDocument, flows: FundingFlow[] = fundingFl
   const paid = recorded.filter(e => e.origin?.shape === SPENDING && e.type !== TOGETHER && byId.get(e.source)!.origin?.shape === SPENDING && !payments.has(e.source) && !!payments.add(e.source));
   const isRow = (n: GraphNode) => payments.has(n.id) || n.properties?.mosslineFundingGrant === true;
   const money = [spendingStandOut(byId, paid), fundingStandOut(byId, flows)];
-  const found = [...money, bridgeStandOut(graph, byId, isRow),
-    timeStandOut(recorded, payments, payments.size && recorded.every(e => payments.has(e.source)) ? "payment" : "entry"), connectionsStandOut(byId, recorded), themesStandOut(graph)]
+  const found = [...money, bridgeStandOut(graph, byId, recorded, isRow),
+    timeStandOut(byId, recorded, payments, isRow, payments.size && recorded.every(e => payments.has(e.source)) ? "payment" : "entry"), connectionsStandOut(byId, recorded), themesStandOut(graph)]
     .filter((x): x is StandOut => !!x);
   // One point about a record is enough: being paid often is also being linked often.
   return found.filter((x, i) => x.id !== "connections" || !found.slice(0, i).some(y => y.recordId === x.recordId));
